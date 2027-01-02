@@ -41,7 +41,7 @@ export function buildLanes({ codyssey, projects = {} }) {
     { name: 'frontend', repos: [own('codyssey-frontend')] },
     {
       name: 'tools',
-      repos: ['codyssey-skills', 'codyssey-cli', 'symfony-template', 'laravel-template', 'node-template'].map((n) => own(n, join(codyssey, 'codyssey-skills'))),
+      repos: ['codyssey-skills', 'codyssey-cli', 'symfony-template', 'laravel-template', 'node-template', 'nestjs-template'].map((n) => own(n, join(codyssey, 'codyssey-skills'))),
     },
     {
       name: 'projects',

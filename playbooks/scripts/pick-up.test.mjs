@@ -3293,7 +3293,7 @@ test('sweep without --repo uses the lane repos and the projects-lane.json repos'
   const out = await cmdSweep(f.d, { repos: [], dryRun: false });
   assert.equal('warnings' in out, false);
   assert.deepEqual(out.repos, [
-    LANE, 'codysseydev/codyssey-frontend', 'codysseydev/codyssey-skills', 'codysseydev/codyssey-cli', 'codysseydev/symfony-template', 'codysseydev/laravel-template', 'codysseydev/node-template', 'acme/proj',
+    LANE, 'codysseydev/codyssey-frontend', 'codysseydev/codyssey-skills', 'codysseydev/codyssey-cli', 'codysseydev/symfony-template', 'codysseydev/laravel-template', 'codysseydev/node-template', 'codysseydev/nestjs-template', 'acme/proj',
   ]);
   assert.deepEqual(out.stale.map((e) => [e.lock, e.repo, e.issue]).sort(), [
     ['acme-proj-3', 'acme/proj', 3], ['codysseydev-codyssey-9', LANE, 9],
@@ -3308,7 +3308,7 @@ test('sweep without --repo passes projects-lane.json warnings through', async ()
   const out = await cmdSweep(f.d, { repos: [], dryRun: true });
   assert.equal(out.warnings.length, 1);
   assert.match(out.warnings[0], /does not parse/);
-  assert.equal(out.repos.length, 7);
+  assert.equal(out.repos.length, 8);
 });
 
 test('parseArgs: sweep needs no --repo and takes only --repo and --dry-run', async () => {
