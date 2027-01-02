@@ -340,6 +340,37 @@ export function declaredNames(statement) {
   return [...new Set(names)];
 }
 
+// Words after which a `class` or `function` is a value and `const`, `type` or `import` no start of a declaration.
+const NOT_AN_END = new Set(['as', 'satisfies', 'import', 'typeof', 'keyof', 'new', 'extends', 'return', 'in', 'of', 'instanceof', 'void', 'delete', 'await', 'yield', 'throw', 'is', 'else']);
+const DECLARATION_PREFIXES = new Set(['export', 'default', 'declare', 'abstract', 'async']);
+
+// The first words of a declaration at the top level that is not the first thing in the statement, such as `const B` in
+// `const A = 1; const B = 2;`, or undefined. `declaredNames` reads one declaration per statement, so this one would be missed.
+export function laterDeclaration(statement) {
+  const tokens = tokenize(statement);
+  const word = (k) => (tokens[k]?.t === 'id' ? tokens[k].s : undefined);
+  let depth = 0;
+  for (let k = 0; k < tokens.length; k += 1) {
+    if (tokens[k].t === 'p') {
+      if ('([{'.includes(tokens[k].s)) depth += 1;
+      else if (')]}'.includes(tokens[k].s)) depth -= 1;
+      continue;
+    }
+    const head = word(k);
+    if (depth !== 0 || head === undefined) continue;
+    const declares = ['const', 'let', 'var', 'function', 'class'].includes(head)
+      || (head === 'import' && !isP(tokens[k + 1], '(') && !isP(tokens[k + 1], '.'))
+      || (['type', 'interface', 'enum', 'namespace', 'using'].includes(head) && word(k + 1) !== undefined);
+    if (!declares) continue;
+    let start = k;
+    while (DECLARATION_PREFIXES.has(word(start - 1)) || (head === 'enum' && word(start - 1) === 'const')) start -= 1;
+    const before = tokens[start - 1];
+    const ends = before && (before.t === 'str' || (before.t === 'id' && !NOT_AN_END.has(before.s)) || (before.t === 'p' && ';)]}>!'.includes(before.s) && !(before.s === '>' && isP(tokens[start - 2], '='))));
+    if (ends) return [head, word(k + 1)].filter(Boolean).join(' ');
+  }
+  return undefined;
+}
+
 // The identifiers a statement uses as names, not as property names. `free` are the names that the statement uses as a
 // constant (ALL_CAPS) or calls and that it does not bind itself: the names that something else must declare.
 export function usedNames(statement) {
@@ -445,6 +476,7 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
     all.push(...statementsOf(file, readFile(root, file)));
   }
   if (problems.length > 0) return { ts: '', problems };
+  const placeOf = (statement) => `${statement.file} (ts block ${statement.block + 1})`;
   const helperBlock = all.filter((s) => s.file === helper && s.block === 0);
   if (helperBlock.length === 0) return { ts: '', problems: [`${helper}: has no ts block for the helper`] };
   for (const statement of all) {
@@ -452,10 +484,13 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
     const first = statement.text.split('\n').find((line) => !isCommentLine(line));
     if (first !== undefined) problems.push(`${statement.file}: a top-level statement is no declaration, import or row and would be dropped: ${first.trim()}`);
   }
+  for (const statement of all) {
+    const later = laterDeclaration(statement.text);
+    if (later) problems.push(`${placeOf(statement)}: ${later} stands behind another statement, where its name is not read; start it in column 0 of a line of its own`);
+  }
   // One test file holds the declarations of every row file, so a name has one declaration. A pair that TypeScript allows, such as
   // overloads or a `const` and a `type` of one name, is refused too: two statements of one name cannot be told apart below.
   const declaredBy = new Map();
-  const placeOf = (statement) => `${statement.file} (ts block ${statement.block + 1})`;
   for (const statement of all.filter((s) => s.row === undefined)) {
     for (const name of statement.names) {
       if (declaredBy.has(name)) problems.push(`${name} is declared twice, in ${placeOf(declaredBy.get(name))} and in ${placeOf(statement)}; rename one`);

@@ -4620,6 +4620,38 @@ test('guard rows: a declaration is written once, and the rows follow the order o
   assert.equal(built.ts.match(/^function guardRow/gm).length, 1);
 });
 
+test('guard rows: a declaration behind another statement is a problem, and the word in an expression or a body is not', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-later-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const block = (...lines) => ['```ts', ...lines, '```', ''].join('\n');
+  writeFileSync(path.join(dir, 'a.md'), block("const SOURCE = ['src/**'];", 'function guardRow(row: unknown): void {', '  void row;', '}') + block("const SHARED = 'a';", "guardRow({ id: 'X-001', files: SHARED });"));
+  const problems = (...lines) => {
+    writeFileSync(path.join(dir, 'b.md'), block(...lines) + block("guardRow({ id: 'X-002', files: SHARED });"));
+    return buildGuardFile(dir, 'a.md', [{ id: 'X-001', text: 'X-001: t.', rows: 'a.md' }, { id: 'X-002', text: 'X-002: t.', rows: 'b.md' }]).problems;
+  };
+  const later = (words) => [`b.md (ts block 1): ${words} stands behind another statement, where its name is not read; start it in column 0 of a line of its own`];
+  for (const [words, ...lines] of [
+    ['const SHARED', "const A = 1; const SHARED = 'b';"],
+    ['const SHARED', 'const A = 1;', "  const SHARED = 'b';"],
+    ['const SHARED', "guardRow({ id: 'X-003', files: SOURCE,", "}); const SHARED = 'b';"],
+    ['let SHARED', 'const A = SOURCE', '  export let SHARED = 1;'],
+    ['function SHARED', 'function a() {} async function SHARED() {}'],
+    ['type SHARED', 'type A = string', '  type SHARED = A;'],
+    ['class SHARED', 'class A {} export abstract class SHARED {}'],
+    ['import SHARED', "import a from 'a'; import SHARED from 'b';"],
+  ]) assert.deepEqual(problems(...lines), later(words), lines.join('\n'));
+  for (const line of [
+    'const A = 1, B = 2; // const SHARED = 3;',
+    "const A = '; const SHARED = 1';",
+    'const A = [1] as const;',
+    'const A = SOURCE ? class {} : async function () { const SHARED = 1; };',
+    "const A = import('a');",
+    "export const A: typeof import('a') = { type: 1, class: 2 }.type;",
+    'export default class A extends B { static type = 1; }',
+    'export const enum A { B }',
+  ]) assert.deepEqual(problems(line), [], line);
+});
+
 test('guard rows: a missing row, an undeclared name, a repeated ID and a missing file are problems and write nothing', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-rows-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
