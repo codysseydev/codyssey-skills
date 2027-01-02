@@ -2,6 +2,14 @@
 paths:
   - '**/*.vue'
   - '**/*.ts'
+  - '**/*.js'
+  - '**/*.mjs'
+  - '**/*.mts'
+  - '**/*.tsx'
+  - '**/*.jsx'
+  - '**/*.cjs'
+  - '**/*.cts'
+  - '**/index.html'
 ---
 
 <!-- Generated from kanon/catalog/vue-security.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

@@ -19,7 +19,7 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | file | family | prefix | holds |
 |---|---|---|---|
 | `vue-components.md` | `vue-components` | `VSFC` | single-file components, `<script setup>`, props, emits, slots, `v-model` |
-| `vue-reactivity.md` | `vue-reactivity` | `VREACTIVE` | refs, computed, watchers, composables, lifecycle |
+| `vue-reactivity.md` | `vue-reactivity` | `VREACTIVE` | refs, computed, watchers, composables, lifecycle, provide and inject |
 | `vue-state.md` | `vue-state` | `VSTATE` | Pinia stores |
 | `vue-routing.md` | `vue-routing` | `VROUTE` | Vue Router, guards, lazy routes |
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
@@ -167,6 +167,45 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VREACTIVE-001` | State is a ref. | new |
+| `VREACTIVE-002` | shallowReactive, markRaw and toRaw have a stated reason. | new |
+| `VREACTIVE-003` | A ref has a type. | new |
+| `VREACTIVE-004` | A reactive object is not taken apart or reassigned. | new |
+| `VREACTIVE-005` | A shallowRef is changed by replacing its value. | new |
+| `VREACTIVE-006` | In script, a ref is read through .value. | new |
+| `VREACTIVE-007` | A ref that a template reads is a top-level name. | new |
+| `VREACTIVE-008` | A value that has to be followed is passed as a ref or a getter. | new |
+| `VREACTIVE-009` | A prop is passed on as a getter or a linked ref. | new |
+| `VREACTIVE-010` | A computed getter only calculates. | new |
+| `VREACTIVE-011` | Every path of a getter returns a value. | new |
+| `VREACTIVE-012` | The value of a computed is not changed. | new |
+| `VREACTIVE-013` | A derived value is a computed. | new |
+| `VREACTIVE-014` | A computed does not depend on a value that Vue cannot follow. | new |
+| `VREACTIVE-015` | A complex computed is split into named ones. | new |
+| `VREACTIVE-016` | The source of a watcher is something Vue can follow. | new |
+| `VREACTIVE-017` | watch and watchEffect each have their case. | new |
+| `VREACTIVE-018` | A watchEffect reads what it follows before the first await. | new |
+| `VREACTIVE-019` | A watcher cleans up what each run starts. | new |
+| `VREACTIVE-020` | A watcher is created while setup runs, or stopped by hand. | new |
+| `VREACTIVE-021` | A watcher that reads updated DOM runs after the update. | new |
+| `VREACTIVE-022` | Watchers do not run synchronously. | new |
+| `VREACTIVE-023` | A large object is not watched deeply. | new |
+| `VREACTIVE-024` | The name of a composable starts with use. | new |
+| `VREACTIVE-025` | A composable is called synchronously during setup. | new |
+| `VREACTIVE-026` | An argument that may change accepts a ref or a getter. | new |
+| `VREACTIVE-027` | A parameter is read where its value is followed. | new |
+| `VREACTIVE-028` | A composable returns a plain object of refs. | new |
+| `VREACTIVE-029` | A composable is in a .ts file. | new |
+| `VREACTIVE-030` | A lifecycle hook is registered while setup runs. | new |
+| `VREACTIVE-031` | What a component starts, it stops. | new |
+| `VREACTIVE-032` | The DOM is read from onMounted onward, and after an update. | new |
+| `VREACTIVE-033` | nextTick is awaited, without a callback. | new |
+| `VREACTIVE-034` | onUpdated does not change state. | new |
+| `VREACTIVE-035` | An injection key is a typed symbol in its own file. | new |
+| `VREACTIVE-036` | The provider makes the changes. | new |
+| `VREACTIVE-037` | A missing provider is handled. | new |
+
+The entries are `candidate`.
 
 ### `vue-state.md`
 
@@ -222,6 +261,19 @@ The entries are `candidate`.
 
 | id | title | From |
 |---|---|---|
+| `VSEC-001` | v-html shows only what the sanitizer returns. | new |
+| `VSEC-002` | No other code writes HTML. | new |
+| `VSEC-003` | HTML from content in an iframe is sandboxed. | new |
+| `VSEC-004` | Content never becomes a component template. | new |
+| `VSEC-005` | A URL from content is checked before it loads a page or receives a form. | new |
+| `VSEC-006` | Content never supplies CSS text. | new |
+| `VSEC-007` | Content never supplies an attribute name or a handler. | new |
+| `VSEC-008` | Content picks a component only through a fixed map. | new |
+| `VSEC-009` | No code comes from a string or from content. | new |
+| `VSEC-010` | The sanitizer also runs on the server. | new |
+| `VSEC-011` | State in the HTML is escaped by a serializer made for it. | new |
+
+The entries are `candidate`.
 
 ### `vue-testing.md`
 
