@@ -194,7 +194,7 @@
           "keyword": "MUST NOT",
           "title": "createError holds no internal detail.",
           "rule": "`createError` is the h3 function that builds an HTTP error, and the client receives its `statusMessage`, `message` and `data`. The three hold no internal detail: no SQL error, no file path, no secret and no message of a caught error, unless the project wrote that text for the client. Such a text is the message of its own error class or a list of validation issues. An unexpected error is thrown again or left uncaught as it is. A call to another service is the exception: it catches its error and throws a `createError` with its own text, because an uncaught error of `$fetch` passes the status and status text of that service on to the client. The server logs a `createError` only when it has `fatal: true`, so code that answers an unexpected caught error with one logs the caught error itself. An expected case, such as a record that is not found, needs no log. **MUST NOT**.",
-          "why": "a wrapped error can leak to the client and leave no trace on the server. Tried on Nuxt 4.7.1: the text of `createError({ statusCode: 500, message })` and of `createError(new Error(text))` reached the client, and nothing was logged. An uncaught plain `Error` was logged, and the client got only the text `Server Error`. `fatal: true` does not hide the text: the error was logged and the JSON answer held no message or data of it, but the HTML error page still showed both. With an uncaught error of `$fetch`, the client got the status and the status text of the other service. An error passed as `cause` was not sent and not logged.",
+          "why": "a wrapped error can leak to the client and leave no trace on the server. Tried on Nuxt 4.7.1: the text of `createError({ statusCode: 500, message })` and of `createError(new Error(text))`, with the auto-imported function of h3, reached the client, and nothing was logged. The `createError` page in the docs source of 4.7.1 says that a `message` does not reach the client; on the built server it did, in the JSON answer and on the error page. An uncaught plain `Error` was logged, and the client got only the text `Server Error`. `fatal: true` does not hide the text: the error was logged and the JSON answer held no message or data of it, but the HTML error page still showed both. With an uncaught error of `$fetch`, the client got the status and the status text of the other service. An error passed as `cause` was not sent and not logged.",
           "tags": [
             "handler-shape"
           ],
@@ -213,7 +213,8 @@
           ],
           "sources": [
             "https://nuxt.com/docs/4.x/api/utils/create-error",
-            "https://nuxt.com/docs/4.x/guide/nitro/error-handler"
+            "https://nuxt.com/docs/4.x/guide/nitro/error-handler",
+            "https://nuxt.com/docs/4.x/api/server/errors"
           ],
           "status": "candidate"
         },
