@@ -1,0 +1,17 @@
+{
+  "helper": "../../../node-kanon/references/guard-rows.md",
+  "entries": {
+    "NISO-014": {
+      "rows": "../../../node-kanon/references/guard-rows.md"
+    },
+    "NTOOL-005": {
+      "rows": "../../../node-kanon/references/guard-rows.md",
+      "superseded_in": {
+        "nestjs": "NTOOL-005: a Nest app that is built first may import .js"
+      }
+    },
+    "NESTMOD-002": {
+      "rows": "../../../nestjs-kanon/references/guard-rows.md"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "family": "nestjs-testing",
+  "title": "nestjs-testing",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NESTTEST-007",
+          "family": "nestjs-testing",
+          "scope": "nestjs",
+          "keyword": "MUST",
+          "title": "No Jest.",
+          "rule": "The examples of older Nest guides use `jest.fn()` and `@jest/globals`. Here `vi`, `it` and `expect` are imported from `vitest`, `globals` stays off, and neither `jest` nor `ts-jest` is installed. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `no-restricted-imports` with `@jest/globals` and `jest`, merged into the list of NISO-011.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { jest } from '@jest/globals';\n\nexport const mock = jest.fn();\n",
+            "good": "import { vi } from 'vitest';\n\nexport const mock = vi.fn();\n",
+            "bad_project": {
+              "path": "src/orders.test.ts"
+            },
+            "good_project": {
+              "path": "src/orders.test.ts"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

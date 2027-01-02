@@ -1,0 +1,33 @@
+{
+  "packages": {
+    "@nestjs/common": "12.8.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "entries": {
+    "NTOOL-002": {
+      "options": {
+        "erasableSyntaxOnly": true
+      },
+      "codes": [
+        "TS1294"
+      ],
+      "superseded_in": {
+        "nestjs": "NESTTOOL-003: Nest needs decorators and constructor parameter properties"
+      }
+    },
+    "NESTTOOL-004": {
+      "options": {
+        "strictPropertyInitialization": true
+      },
+      "codes": [
+        "TS2564"
+      ],
+      "needs": [
+        "@nestjs/common",
+        "reflect-metadata",
+        "rxjs"
+      ]
+    }
+  }
+}

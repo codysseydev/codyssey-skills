@@ -1,0 +1,51 @@
+{
+  "family": "ts-tooling",
+  "title": "ts-tooling",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "TSTOOL-011",
+          "family": "ts-tooling",
+          "scope": "typescript",
+          "keyword": "MUST",
+          "title": "A symbol that is only a type is imported with `import type`.",
+          "rule": "`typescript/consistent-type-imports` enforces it, so `import { PageMeta } from './page-meta'` becomes `import type { PageMeta } from './page-meta'`. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `typescript/consistent-type-imports`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { PageMeta } from './page-meta.ts';\n\nexport const title = (meta: PageMeta): string => meta.title;\n",
+            "good": "import type { PageMeta } from './page-meta.ts';\n\nexport const title = (meta: PageMeta): string => meta.title;\n",
+            "bad_project": {
+              "files": [
+                {
+                  "path": "src/page-meta.ts",
+                  "code": "export type PageMeta = { title: string };\n"
+                }
+              ]
+            },
+            "good_project": {
+              "files": [
+                {
+                  "path": "src/page-meta.ts",
+                  "code": "export type PageMeta = { title: string };\n"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

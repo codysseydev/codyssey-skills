@@ -1,0 +1,35 @@
+{
+  "family": "node-reliability",
+  "title": "node-reliability",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NREL-005",
+          "family": "node-reliability",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "Every promise is awaited, returned or handled.",
+          "rule": "There is no bare call of an async function, and no async function where the caller ignores the promise (`forEach`, `emitter.on`, `setInterval`). `void` does not count as handling: `void save()` breaks the rule, `void save().catch(report)` does not (NREL-006 says what `report` does). Inside a `try` the promise is awaited before it is returned. Otherwise `catch` never sees the rejection, and `finally` runs too early. Work that must not be lost goes to a queue. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `typescript/no-floating-promises` with `ignoreVoid: false`. It is type-aware.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "async function save(): Promise<void> {}\n\nexport function run(): void {\n  save();\n}\n",
+            "good": "async function save(): Promise<void> {}\n\nexport async function run(): Promise<void> {\n  await save();\n}\n"
+          }
+        }
+      ]
+    }
+  ]
+}

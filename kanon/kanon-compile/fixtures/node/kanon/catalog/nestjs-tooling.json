@@ -1,0 +1,35 @@
+{
+  "family": "nestjs-tooling",
+  "title": "nestjs-tooling",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NESTTOOL-004",
+          "family": "nestjs-tooling",
+          "scope": "nestjs",
+          "keyword": "MUST",
+          "title": "`strictPropertyInitialization` stays on.",
+          "rule": "It comes with `strict` (TS-001), and the line that `nest new` writes to turn it off is deleted. A column of an ORM entity is written `id!: string` or `declare id: string`, because the ORM fills it. So is a field of a DTO class in a project that keeps class-validator (NESTHTTP-005), which the pipe fills. No other class uses `!` on a field. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "tsc",
+              "coverage": "`tsc` reports a property that nothing initializes (TS2564).",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { Injectable } from '@nestjs/common';\n\n@Injectable()\nexport class OrderService {\n  private total: number;\n\n  current(): number {\n    return this.total;\n  }\n}\n",
+            "good": "import { Injectable } from '@nestjs/common';\n\n@Injectable()\nexport class OrderService {\n  private total = 0;\n\n  current(): number {\n    return this.total;\n  }\n}\n"
+          }
+        }
+      ]
+    }
+  ]
+}

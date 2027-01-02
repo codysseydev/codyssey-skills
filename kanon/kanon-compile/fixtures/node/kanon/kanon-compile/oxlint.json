@@ -1,0 +1,113 @@
+{
+  "packages": {
+    "oxlint-tsgolint": "7.0.2007"
+  },
+  "entries": {
+    "NISO-011": {
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          "awilix",
+          "inversify",
+          "tsyringe",
+          "typedi"
+        ]
+      }
+    },
+    "NISO-005": {
+      "plugins": [
+        "import"
+      ],
+      "rules": {
+        "import/no-cycle": "error"
+      }
+    },
+    "NREL-005": {
+      "plugins": [
+        "typescript"
+      ],
+      "typeAware": true,
+      "rules": {
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            "ignoreVoid": false
+          }
+        ]
+      }
+    },
+    "TSTOOL-011": {
+      "plugins": [
+        "typescript"
+      ],
+      "rules": {
+        "typescript/consistent-type-imports": "error"
+      },
+      "superseded_in": {
+        "nestjs": "NESTTOOL-008: the decorator metadata of Nest needs the class at run time"
+      }
+    },
+    "TSTEST-001": {
+      "plugins": [
+        "vitest"
+      ],
+      "rules": {
+        "vitest/no-restricted-matchers": [
+          "error",
+          {
+            "toBeDefined": "Assert the exact value.",
+            "toBeTruthy": "Assert the exact value.",
+            "toBeFalsy": "Assert the exact value."
+          }
+        ]
+      }
+    },
+    "NESTHAND-003": {
+      "files": [
+        "src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          "@nestjs/cqrs"
+        ]
+      }
+    },
+    "NESTTEST-007": {
+      "files": [
+        "**/*.test.ts",
+        "test/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          "@jest/globals",
+          "jest"
+        ]
+      }
+    },
+    "NESTHTTP-002": {
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "useGlobalPipes",
+            "message": "Register an APP_PIPE provider in src/app.module.ts."
+          },
+          {
+            "property": "useGlobalGuards",
+            "message": "Register an APP_GUARD provider in src/app.module.ts."
+          },
+          {
+            "property": "useGlobalInterceptors",
+            "message": "Register an APP_INTERCEPTOR provider in src/app.module.ts."
+          },
+          {
+            "property": "useGlobalFilters",
+            "message": "Register an APP_FILTER provider in src/app.module.ts."
+          }
+        ]
+      }
+    }
+  }
+}

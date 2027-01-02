@@ -1,0 +1,94 @@
+{
+  "family": "node-isolation",
+  "title": "node-isolation",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NISO-011",
+          "family": "node-isolation",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "`src/app.ts` wires the app by hand.",
+          "rule": "It is the composition root. It exports `buildApp(config)`, which builds every adapter, handler, facade and entry point with plain constructor calls and returns the app: what the HTTP server serves, what a second process runs, and a method that closes its connections when it has any. It starts nothing and reads no environment. It may be split into one function per module in the same file, and an optional second argument lets a test replace an adapter, such as the clock. A start file reads the config, calls `buildApp`, starts what its process runs, and closes the app on a stop signal or when its work is done (`node-reliability.md` covers the shutdown). It wires nothing itself. `src/main.ts` is the start file of the HTTP server. A second process has its own, such as `src/worker.ts` for a queue or `src/cli.ts` for the command line. No file in `src/` imports a start file. The app uses no container library such as `inversify`, `tsyringe`, `awilix` or `typedi`. A framework with its own container, such as NestJS, does the wiring in its place, and `src/app.module.ts` is then the counterpart of `src/app.ts`. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `no-restricted-imports` with the package names. It does not see `require()` or a subpath such as `inversify/lib/x.js`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { createContainer } from 'awilix';\n\nexport const container = createContainer();\n",
+            "good": "export function buildApp(config: { port: number }): { port: number } {\n  return { port: config.port };\n}\n"
+          }
+        },
+        {
+          "id": "NISO-005",
+          "family": "node-isolation",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "No import cycle in `src/` at run time.",
+          "rule": "A cycle that an `import type` closes is allowed, because `tsc` erases that import. To break a cycle inside one module, move the shared code into its own file. Between modules, export it from `contracts.ts` as well, or replace one direction with an event (NISO-003). **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `import/no-cycle`, with `import` in the `plugins` list. The rule is off by default.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { charge } from './billing.ts';\n\nexport const place = (): number => charge();\n",
+            "good": "import { charge } from './billing.ts';\n\nexport const place = (): number => charge();\n",
+            "bad_project": {
+              "files": [
+                {
+                  "path": "src/billing.ts",
+                  "code": "import { place } from './example.ts';\n\nexport const charge = (): number => place() + 1;\n"
+                }
+              ]
+            },
+            "good_project": {
+              "files": [
+                {
+                  "path": "src/billing.ts",
+                  "code": "export const charge = (): number => 1;\n"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "NISO-014",
+          "family": "node-isolation",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "`process.env` is read only in `src/config/`.",
+          "rule": "The config module checks the variables once at startup, stops the start when one is missing, and returns a typed object. Only a start file, a test, or a config file that a command-line tool loads, such as the migration tool of the ORM, calls `readConfig`. A test may read and set its own variables. `buildApp` (NISO-011) passes each class the values it needs, not the whole config. TSDESIGN-007 has the reason for logic. This rule fixes the place. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Vitest",
+              "coverage": "Guard-test row `NISO-014` in `guard-rows.md` of `node-kanon`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "export const databaseUrl = process.env.DATABASE_URL;\n",
+            "good": "export const databaseUrl = process.env.DATABASE_URL ?? '';\n",
+            "good_project": {
+              "path": "src/config/config.ts"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "family": "ts-tests",
+  "title": "ts-tests",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "TSTEST-001",
+          "family": "ts-tests",
+          "scope": "typescript",
+          "keyword": "SHOULD",
+          "title": "A test of a calculation or a decision asserts the exact expected value.",
+          "rule": "It asserts the exact value, the boundary case included. A type-only or presence-only assertion (`toBeDefined`, `toBeTruthy`, `typeof x` equals `'number'`) is never the only assertion of such a test. **SHOULD**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vitest/no-restricted-matchers` for `toBeDefined`, `toBeTruthy` and `toBeFalsy`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { expect, it } from 'vitest';\n\nit('adds', () => {\n  expect(1 + 1).toBeTruthy();\n});\n",
+            "good": "import { expect, it } from 'vitest';\n\nit('adds', () => {\n  expect(1 + 1).toBe(2);\n});\n",
+            "bad_project": {
+              "path": "src/example.test.ts"
+            },
+            "good_project": {
+              "path": "src/example.test.ts"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

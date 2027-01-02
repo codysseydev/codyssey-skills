@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOfItem } from './shared.mjs';
-import { bareName, globProblems, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
+import { bareName, globProblems, inScope, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
+import { exampleFiles, projectStackOf, withProject } from './example-project.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
 // under that name").
@@ -364,12 +365,12 @@ const withDir = (base, config, files, work) => {
 };
 
 // bad and good: results of `resultFor`, or undefined for a missing example.
-export function judgeOxlint({ name, bad, good }) {
+export function judgeOxlint({ name, bad, good, language = 'TSX' }) {
   const crash = bad?.crashed ?? good?.crashed;
   if (crash) return { proven: false, crashed: true, reason: `Oxlint could not run the rule ${name}: ${crash}` };
   const fail = (reason) => ({ proven: false, reason });
-  if (bad.unparsed) return fail('The bad example does not parse as TSX.');
-  if (good.unparsed) return fail('The good example does not parse as TSX.');
+  if (bad.unparsed) return fail(`The bad example does not parse as ${language}.`);
+  if (good.unparsed) return fail(`The good example does not parse as ${language}.`);
   if (bad.hits === 0) return fail(`The bad example trips nothing for ${name}.`);
   if (good.hits > 0) return fail(`The good example trips ${name} (${good.hits} diagnostic(s)).`);
   return { proven: true };
@@ -397,5 +398,99 @@ export function proveOxlintEntry({ id, entry }, entrySpec, run, others = [], { d
   if (cross.crashed) return { proven: false, crashed: true, reason: `Oxlint could not run the rules over the other good examples: ${cross.crashed}` };
   const conflicts = others.filter((o) => resultFor(cross, `${o.id}.tsx`).hits > 0).map((o) => o.id).sort();
   if (conflicts.length > 0) return { proven: false, conflicts, reason: `The rules trip on the good example of ${conflicts.join(', ')}.` };
+  return { proven: true };
+}
+
+// ---- prove, Node and NestJS ---------------------------------------------------------------
+
+// An Oxlint JSON report as `{ crashed }` when it printed none or could not read the example's tsconfig, else
+// `{ diagnostics }`: per diagnostic its file, rule (the part of `plugin(rule)` in parentheses; null for a syntax
+// error) and text (the message and the help, where a rule's own message stands).
+export function parseDiagnostics({ stdout, stderr }) {
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    const line = `${stderr}\n${stdout}`.split('\n').map((l) => l.trim()).find((l) => l !== '');
+    return { crashed: line ?? 'oxlint printed no report' };
+  }
+  if (!Array.isArray(report.diagnostics)) return { crashed: 'oxlint printed no diagnostics list' };
+  const diagnostics = report.diagnostics.map((d) => ({
+    file: d.filename ?? '',
+    rule: d.code ? (/\(([^)]*)\)$/.exec(d.code)?.[1] ?? d.code) : null,
+    text: `${d.message ?? ''} ${d.help ?? ''}`.trim(),
+  }));
+  const config = diagnostics.find((d) => d.rule === 'tsconfig-error');
+  return config ? { crashed: `the example's tsconfig.json is refused: ${config.text}` } : { diagnostics };
+}
+
+const shortName = (name) => bareName(name).split('/').at(-1);
+const lintableFiles = (files) => files.filter((f) => /\.[cm]?[jt]sx?$/.test(f.path)).map((f) => f.path);
+
+// One Oxlint run over a project of its own: the example's files (the ones Oxlint reads) linted with `config`, which sits
+// in the project folder so its globs resolve from there.
+function lintProject(ctx, { stack, files, config }) {
+  const lint = lintableFiles(files);
+  if (lint.length === 0) return { diagnostics: [] };
+  return withProject(ctx.dir, { stack, files }, (cwd) => {
+    writeFileSync(path.join(cwd, CONFIG), config);
+    return parseDiagnostics(ctx.run({ config: CONFIG, files: lint, cwd }));
+  });
+}
+
+const rulesOf = (entrySpec, names) => ({ ...entrySpec, rules: Object.fromEntries(Object.entries(entrySpec.rules).filter(([name]) => names.includes(name))) });
+
+// The proof of an Oxlint check in the node and nestjs stacks. ctx: `{ run, dir, stacks, itemsOf }`: `run` runs Oxlint
+// (`{ config, files, cwd }`), `dir` is the install folder the project folders go under, `stacks` the stacks the entry is in
+// effect in and `itemsOf(stack)` the entries of a stack's whole fragment. others: `{ id, stack, files }` of the other entries in
+// a shared stack. Each rule runs alone, with the entry's `files` and `exempt`, on its bad and good project. Then all its
+// rules run over the good project of each other entry, and last the whole fragment of each stack runs over the bad project.
+export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
+  const { bad, good } = entry.examples ?? {};
+  if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
+  if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
+  const own = projectStackOf(ctx.stacks);
+  const badFiles = exampleFiles(entry, 'bad', own);
+  const goodFiles = exampleFiles(entry, 'good', own);
+  const text = textOf(id, entry);
+  const crashed = (why) => ({ proven: false, crashed: true, reason: `Oxlint could not run the rules: ${why}` });
+  const unproven = (reason) => ({ proven: false, reason });
+  for (const name of Object.keys(entrySpec.rules)) {
+    const config = fragmentOf([{ id, spec: rulesOf(entrySpec, [name]), text }], { proof: true }).json;
+    const runs = [badFiles, goodFiles].map((files) => lintProject(ctx, { stack: own, files, config }));
+    const [badRun, goodRun] = runs;
+    const countsOf = (run) => (run.crashed ? run : {
+      hits: run.diagnostics.filter((d) => d.rule === shortName(name)).length,
+      unparsed: run.diagnostics.some((d) => d.rule === null),
+    });
+    const result = judgeOxlint({ name, bad: countsOf(badRun), good: countsOf(goodRun), language: 'TypeScript' });
+    if (!result.proven) return result;
+    if (!lintableFiles(goodFiles).some((file) => inScope(file, entrySpec))) {
+      return unproven(`The good example has no file inside the files of ${name} and outside its exempt globs, so passing proves nothing.`);
+    }
+  }
+  const all = fragmentOf([{ id, spec: entrySpec, text }], { proof: true }).json;
+  const conflicts = [];
+  for (const other of others) {
+    const run = lintProject(ctx, { stack: other.stack, files: other.files, config: all });
+    if (run.crashed) return crashed(`over the good example of ${other.id}: ${run.crashed}`);
+    if (run.diagnostics.some((d) => d.rule !== null)) conflicts.push(other.id);
+  }
+  if (conflicts.length > 0) return { proven: false, conflicts: conflicts.sort(), reason: `The rules trip on the good example of ${conflicts.sort().join(', ')}.` };
+  for (const stack of ctx.stacks) {
+    const items = ctx.itemsOf(stack);
+    if (!items.some((item) => item.id === id)) items.push({ id, spec: entrySpec, text });
+    const { json, problems } = fragmentOf(items.sort((a, b) => (a.id < b.id ? -1 : 1)), { proof: true });
+    if (problems.length > 0) return unproven(`The whole ${stack} fragment cannot be written: ${problems.join('; ')}`);
+    const run = lintProject(ctx, { stack: projectStackOf([stack]), files: badFiles, config: json });
+    if (run.crashed) return crashed(`on the whole ${stack} fragment: ${run.crashed}`);
+    for (const name of Object.keys(entrySpec.rules)) {
+      const hits = run.diagnostics.filter((d) => d.rule === shortName(name));
+      if (hits.length === 0) return unproven(`In the ${stack} stack the whole fragment reports nothing for ${name} on the bad example: another entry's option set replaced its options.`);
+      if (takesMessage(name) && !hits.some((d) => d.text.includes(`${id}:`))) {
+        return unproven(`In the ${stack} stack the whole fragment reports ${name} on the bad example, but no diagnostic names ${id}.`);
+      }
+    }
+  }
   return { proven: true };
 }
