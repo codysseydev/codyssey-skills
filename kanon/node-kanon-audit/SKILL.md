@@ -16,4 +16,5 @@ depending on `mode` in `.ai/kanon.yml`, and writes its findings as JSON. Run
 is not installed, copy `kanon/kanon-pr-audit` from codysseydev/codyssey-skills next to
 `node-kanon`, into `.claude/skills/` or `~/.claude/skills/`.
 
-A package that lists `@nestjs/core` gets a run and a report of its own.
+A package that lists `@nestjs/core` gets a run and a report of its own, unless it is a
+Next.js, Vue or Nuxt app.
