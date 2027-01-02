@@ -3,11 +3,12 @@
   "title": "Vue reactivity",
   "paths": [
     "**/*.vue",
-    "**/composables/**"
+    "**/composables/**",
+    "**/use*.ts"
   ],
   "render_notes": true,
   "intro": [
-    "Reactivity: refs and reactive state, computed values, watchers, composables and lifecycle hooks.",
+    "Reactivity: refs and reactive state, computed values, watchers, composables, lifecycle hooks, and provide and inject.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
   ],
   "sections": [
@@ -15,31 +16,1068 @@
       "heading": "Refs and reactive state",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VREACTIVE-001",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "State is a ref.",
+          "rule": "State is created with `ref()`, in a Pinia store too, where VSTATE-003 names the allowed forms. `reactive` and `shallowRef` are used only with a stated reason: a disable comment in the form of TSTOOL-002, above the import, or above the name when the import runs over several lines. In an app that auto-imports the Vue functions the comment stands above the call. The reason says what the object is and why a `ref` does not fit it, for example a list of thousands of rows that is only replaced as a whole. **MUST**.",
+          "why": "a `ref` holds any value, can be replaced as a whole, and shows with `.value` where the script reads state. A `reactive` object cannot hold a number or a string, and it loses its link when its variable gets a new object. A `shallowRef` does not see a change inside its value: after `rows.value.push(row)` the page still shows the old list.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "`eslint/no-restricted-imports` with a `paths` entry for the module `vue` and `importNames: [\"reactive\", \"shallowRef\"]` reports the import in `.vue` and `.ts` files, and every `import * as Vue`. With `allowTypeImports: true` a type import passes. An import from `#imports` or `@vue/reactivity` is seen only when `paths` lists that module too. An `overrides` entry for `**/*.vue` that sets the same rule, as the check of VSFC-001 does, replaces this list for `.vue` files, so it has to repeat the names. For an app that auto-imports, `eslint/no-restricted-globals` with the same names reports `reactive({})` in a script without the import, in `.vue` and `.ts` files, and reports each use, so each one needs its own comment. It does not see a use that is only in the template. When a plain `<script>` imports the name and `<script setup>` of the same file uses it, both rules report. The auto-import was simulated by leaving out the import; the rule did not run in a Nuxt app. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: one disable comment at the import covers the whole file, so a reviewer looks at each `reactive()` and `shallowRef()` call in it, reads the reason after `--` and asks whether a `ref` would do. Both Oxlint rules accept a disable comment without a reason.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { reactive } from 'vue';\n\nconst filter = reactive({ search: '', page: 1 });\n\nfunction showNextPage() {\n  filter.page++;\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"showNextPage\">Page {{ filter.page }}</button>\n</template>\n",
+            "good": "// src/composables/useReportRows.ts\n// oxlint-disable-next-line no-restricted-imports -- thousands of rows, only replaced as a whole\nimport { ref, shallowRef } from 'vue';\n\ntype Row = { id: number; name: string };\n\nexport function useReportRows() {\n  const filter = ref({ search: '', page: 1 });\n  const rows = shallowRef<Row[]>([]);\n\n  function showRows(next: Row[]) {\n    rows.value = next;\n  }\n\n  return { filter, rows, showRows };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Reactivity Fundamentals, section Limitations of reactive() https://vuejs.org/guide/essentials/reactivity-fundamentals.html#limitations-of-reactive",
+            "Vue API, Reactivity Advanced, section shallowRef() https://vuejs.org/api/reactivity-advanced.html#shallowref"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-002",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "shallowReactive, markRaw and toRaw have a stated reason.",
+          "rule": "`shallowReactive`, `markRaw` and `toRaw` are used only with a stated reason, given in the form and the place that VREACTIVE-001 describes. The object that `toRaw` returns is used at once. It is not kept in a variable for later, put in state or returned from a function. **MUST**.",
+          "why": "`markRaw` keeps an object out of reactivity, `shallowReactive` follows only the first level, and `toRaw` returns the object behind the proxy, while the proxy stays reactive. A change through a kept raw object reaches the data and not the page: after `rawForm.name = 'Ana'` the form holds the new name, and the page still shows the old one. A short use is fine, for example `structuredClone(toRaw(form.value))`, because `structuredClone` throws on a reactive object. `toRaw` removes only the outer layer: with `ref({ ...other.value })`, where a field of `other` is an array, the same call still threw (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "the two rules and the config of VREACTIVE-001, with the names `shallowReactive`, `markRaw` and `toRaw`: `eslint/no-restricted-imports` reports the import, and `eslint/no-restricted-globals` a use without an import. Their limits are the same. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the reason and follows the result of `toRaw`. No tool reports a raw object that is kept.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useProfileForm.ts\nimport { ref, toRaw } from 'vue';\n\nexport function useProfileForm() {\n  const form = ref({ name: '', tags: ['new'] });\n  const rawForm = toRaw(form.value);\n\n  function rename(name: string) {\n    rawForm.name = name;\n  }\n\n  return { form, rename };\n}\n",
+            "good": "// src/composables/useProfileForm.ts\nimport {\n  ref,\n  // oxlint-disable-next-line no-restricted-imports -- structuredClone throws on a reactive object\n  toRaw,\n} from 'vue';\n\nexport function useProfileForm() {\n  const form = ref({ name: '', tags: ['new'] });\n\n  function rename(name: string) {\n    form.value.name = name;\n  }\n\n  function copyForm() {\n    return structuredClone(toRaw(form.value));\n  }\n\n  return { form, rename, copyForm };\n}\n"
+          },
+          "sources": [
+            "Vue API, Reactivity Advanced, section toRaw() https://vuejs.org/api/reactivity-advanced.html#toraw",
+            "Vue API, Reactivity Advanced, section markRaw() https://vuejs.org/api/reactivity-advanced.html#markraw",
+            "Vue API, Reactivity Advanced, section shallowReactive() https://vuejs.org/api/reactivity-advanced.html#shallowreactive"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-003",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A ref has a type.",
+          "rule": "A ref gets its type from its first value, as in `ref(1)`, from a type argument, or from a `Ref<T>` type on the variable. A ref that starts empty names what it will hold: `ref<User | null>(null)`, `ref<string[]>([])`. **MUST**.",
+          "why": "without a written type, the first value is all that TypeScript sees. `ref()` is typed `any`, so nothing that reads it is checked (TS-002). `ref(null)` can hold only `null`, and `ref([])` is a list that accepts no item.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "`vue/require-typed-ref` reports `ref()`, `ref(null)`, `ref(undefined)`, `shallowRef()` and `shallowRef(null)` without a type argument, in `.ts` files and in `.vue` files with `lang=\"ts\"`, with or without an import. It is silent on `ref([])` and `ref({})`. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a later use that does not fit the empty first value, for example `tags.value.push('new')` after `ref([])` (TS2345). It reports nothing for a field read from `ref()`, because that is `any`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nconst selected = ref(null);\nconst tags = ref([]);\n\nfunction addTag(tag: string) {\n  tags.value.push(tag);\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"addTag('new')\">{{ selected }} {{ tags.length }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\ntype User = { id: number; name: string };\n\nconst selected = ref<User | null>(null);\nconst tags = ref<string[]>([]);\nconst page = ref(1);\n\nfunction addTag(tag: string) {\n  tags.value.push(tag);\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"addTag('new')\">\n    {{ selected?.name }} {{ tags.length }} {{ page }}\n  </button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, TypeScript with Composition API, section Typing ref() https://vuejs.org/guide/typescript/composition-api.html#typing-ref"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-004",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A reactive object is not taken apart or reassigned.",
+          "rule": "A `reactive` object is not destructured into plain variables in the body of setup or of a composable. Inside a getter, an effect or an event handler it may be, because that code reads it again on each run. `toRefs` gives variables that stay linked. The variable that holds the object does not get a new object, and `toRefs` does not help there: new content is written into the same object. For a store, see VSTATE-013. The route is VROUTE-018. **MUST NOT**.",
+          "why": "a number or a string that is taken out is a copy: after `const { page } = filter`, a change to `filter.page` does not reach `page`. A nested object that is taken out stays reactive, so the same line can work for one field and fail for the next. After a reassignment, a watcher that ran before still follows the old object.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `reactive` object that is destructured without `toRefs` in the body of setup or of a composable, and for `let` in front of one. Neither Oxlint nor `vue-tsc` reports them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\n// oxlint-disable-next-line no-restricted-imports -- the table library writes into this object\nimport { reactive } from 'vue';\n\nlet filter = reactive({ search: '', page: 1 });\nconst { page } = filter;\n\nfunction reset() {\n  filter = reactive({ search: '', page: 1 });\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"reset\">Page {{ page }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\n// oxlint-disable-next-line no-restricted-imports -- the table library writes into this object\nimport { reactive, toRefs } from 'vue';\n\nconst filter = reactive({ search: '', page: 1 });\nconst { page } = toRefs(filter);\n\nfunction reset() {\n  Object.assign(filter, { search: '', page: 1 });\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"reset\">Page {{ page }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Reactivity Fundamentals, section Limitations of reactive() https://vuejs.org/guide/essentials/reactivity-fundamentals.html#limitations-of-reactive",
+            "Vue API, Reactivity Utilities, section toRefs() https://vuejs.org/api/reactivity-utilities.html#torefs"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-005",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A shallowRef is changed by replacing its value.",
+          "rule": "The content of a `shallowRef` is changed by giving `.value` a new value. When an outside library changes the object in place, and a template, a `computed` or a watcher reads what changed, a call of `triggerRef` follows, with a comment that says what changed the object. A library object that Vue only holds, such as a chart, needs no `triggerRef`. **MUST**.",
+          "why": "only the assignment to `.value` is reactive. With `rows.value.push(row)` the row is in the list and the page does not show it, until something else makes the component render again.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a call or an assignment that changes the content below `.value` of a `shallowRef`, and for a `triggerRef` without a comment. A call that only reads, such as `rows.value.map(...)`, and a template ref are left out. No tool reports them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useReportRows.ts\n// oxlint-disable-next-line no-restricted-imports -- thousands of rows, never edited in place\nimport { shallowRef } from 'vue';\n\ntype Row = { id: number; name: string };\n\nexport function useReportRows() {\n  const rows = shallowRef<Row[]>([]);\n\n  function addRow(row: Row) {\n    rows.value.push(row);\n  }\n\n  return { rows, addRow };\n}\n",
+            "good": "// src/composables/useRoutePlan.ts\n// oxlint-disable-next-line no-restricted-imports -- the planner library owns the route object\nimport { shallowRef, triggerRef } from 'vue';\n\nimport { createRoute } from '@/lib/routePlanner';\n\nexport function useRoutePlan() {\n  const route = shallowRef(createRoute());\n\n  function startOver() {\n    route.value = createRoute();\n  }\n\n  function addStop(city: string) {\n    route.value.addStop(city);\n    // addStop changes the route object in place, so Vue has to be told.\n    triggerRef(route);\n  }\n\n  return { route, startOver, addStop };\n}\n"
+          },
+          "sources": [
+            "Vue API, Reactivity Advanced, section shallowRef() https://vuejs.org/api/reactivity-advanced.html#shallowref",
+            "Vue API, Reactivity Advanced, section triggerRef() https://vuejs.org/api/reactivity-advanced.html#triggerref"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-006",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "In script, a ref is read through .value.",
+          "rule": "Script code reads a ref through `.value`, in a condition and in a string too. Code that takes the ref itself, such as a watcher or a composable (VREACTIVE-008), gets it without `.value`. So does a test of whether an optional ref is there at all, such as `if (!theme)` after `inject(themeKey)`. A ref that is a field of a `reactive` object is read without `.value`, because Vue unwraps it there. An element of a reactive array or `Map` still needs `.value`. **MUST**.",
+          "why": "a ref is an object, and an object always counts as true: `if (count)` also runs when the count is 0. In a string it becomes `[object Object] items`. A template reads `count` without `.value`, so the mistake is easy to make when code moves from the template to the script.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a ref in a calculation or a comparison with a number, such as `count + 1` and `count > 1` (TS2365), and a ref passed where a number is wanted (TS2345). It does not report `if (count)`, `!count`, `count ? a : b` or a ref inside a template string.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a ref without `.value` in a condition and in a template string, and leaves out a field of a `reactive` object and a test of whether an optional ref is there.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nconst emit = defineEmits<{ send: [label: string] }>();\nconst count = ref(0);\n\nfunction send() {\n  if (count) {\n    emit('send', count > 1 ? `${count} items` : 'one item');\n  }\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"send\">Send {{ count }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nconst emit = defineEmits<{ send: [label: string] }>();\nconst count = ref(0);\n\nfunction send() {\n  if (count.value) {\n    emit('send', count.value > 1 ? `${count.value} items` : 'one item');\n  }\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"send\">Send {{ count }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Reactivity Fundamentals, section ref() https://vuejs.org/guide/essentials/reactivity-fundamentals.html#ref",
+            "Vue guide, Reactivity Fundamentals, section As Reactive Object Property https://vuejs.org/guide/essentials/reactivity-fundamentals.html#ref-unwrapping-as-reactive-object-property",
+            "Vue guide, Reactivity Fundamentals, section Caveat in Arrays and Collections https://vuejs.org/guide/essentials/reactivity-fundamentals.html#caveat-in-arrays-and-collections"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-007",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A ref that a template reads is a top-level name.",
+          "rule": "A ref that a template reads is a top-level name in `<script setup>`, not a field of a plain object, and the template does not write `{{ wizard.step.value }}` either. A plain object of refs that a composable returns is destructured, or wrapped as in `reactive(useMouse())` with the reason that VREACTIVE-001 asks for. An object that is `reactive` itself is read by field, such as `filter.page`, or taken apart as VREACTIVE-004 says. A store is VSTATE-013. **MUST**.",
+          "why": "a template unwraps only a top-level ref. With `const wizard = useWizard()`, `v-if=\"wizard.open\"` tests the ref object, so the block shows also when `open` is false, and `{{ wizard.step + 1 }}` prints `[object Object]1`. `{{ wizard.step }}` alone prints the number, which hides the mistake until somebody adds to it. `{{ wizard.step.value }}` works. Forbidding it is this pack's choice, so that no template has to know which names are refs.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a calculation or a comparison with such a ref in a template, for example `{{ wizard.step + 1 }}` and `v-if=\"wizard.step > 1\"` (TS2365). It does not report `v-if=\"wizard.open\"`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a plain object of refs that the template reads with a dot, with or without `.value`. An object that is `reactive` itself is read that way correctly, so the reviewer first looks at what the composable returns.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { useWizard } from '@/composables/useWizard';\n\nconst wizard = useWizard();\n</script>\n\n<template>\n  <p v-if=\"wizard.open\">Step {{ wizard.step }}</p>\n  <p v-if=\"wizard.step > 1\">You can still go back.</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { useWizard } from '@/composables/useWizard';\n\nconst { open, step } = useWizard();\n</script>\n\n<template>\n  <p v-if=\"open\">Step {{ step }}</p>\n  <p v-if=\"step > 1\">You can still go back.</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Reactivity Fundamentals, section Caveat when Unwrapping in Templates https://vuejs.org/guide/essentials/reactivity-fundamentals.html#caveat-when-unwrapping-in-templates",
+            "Vue guide, Composables, section Return Values https://vuejs.org/guide/reusability/composables.html#return-values"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-008",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A value that has to be followed is passed as a ref or a getter.",
+          "rule": "A function that has to follow a value gets the ref or a getter, `useSearch(query)` or `useSearch(() => filter.value.search)`, and not the value read once. A composable hands its state back in the same way: `return { count }`, not `return { count: count.value }`. A prop is VREACTIVE-009, the source of a watcher is VREACTIVE-016, and a parameter that the composable itself reads once is VREACTIVE-027. **MUST**.",
+          "why": "`useSearch(query.value)` passes the text of that moment, an empty string when the page opens. The user types, `query` changes, and the search still holds the empty string. In the other direction, `return { count: count.value }` gives the caller the number 0 for good.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `.value`, or a field of a `reactive` object, in the arguments of a composable and in the `return` of a composable. `vue-tsc` is silent when the parameter also accepts a plain value, and about the `return`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nimport { useSearch } from '@/composables/useSearch';\n\nconst query = ref('');\nconst { results } = useSearch(query.value);\n</script>\n\n<template>\n  <label>Search <input v-model=\"query\" type=\"search\" /></label>\n  <p>{{ results.length }} results</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nimport { useSearch } from '@/composables/useSearch';\n\nconst query = ref('');\nconst { results } = useSearch(query);\n</script>\n\n<template>\n  <label>Search <input v-model=\"query\" type=\"search\" /></label>\n  <p>{{ results.length }} results</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Accepting Reactive State https://vuejs.org/guide/reusability/composables.html#accepting-reactive-state",
+            "Vue guide, Composables, section Return Values https://vuejs.org/guide/reusability/composables.html#return-values"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-009",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A prop is passed on as a getter or a linked ref.",
+          "rule": "Props may be destructured, and no component has to. A prop that a function outside the template has to follow is passed as a getter: `watch(() => page, ...)`, `useOrders(() => page)`, and `() => props.page` where the props are not destructured. A ref that stays linked does the same: `toRef(() => page)`, `toRef(props, 'page')` or a `computed`. VSFC-018 and VSFC-020 cover the defaults. **MUST**.",
+          "why": "the compiler turns a destructured `page` into `props.page`, and `useOrders(page)` into a call with the number of that moment. When the parent shows page 2, the list stays on page 1. A getter reads the prop again each time.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports `watch(page, ...)` when the prop is a number or a string (TS2769), and not when it is an object or an array, stands inside an array of sources, or goes to a composable that also accepts a plain value.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a prop in the arguments of a composable, in an array of sources, and in `watch(order.id, ...)`. The Vue compiler stops the build on `watch(page, ...)` and `toRef(page)` with a destructured prop, and lets these three through. The Oxlint rule `vue/define-props-destructuring` knows only `only-when-assigned`, `always` and `never`. None of them allows both forms, so the pack leaves it off.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { watch } from 'vue';\n\nimport { useOrders } from '@/composables/useOrders';\n\nconst { page } = defineProps<{ page: number }>();\nconst emit = defineEmits<{ turned: [] }>();\nconst { orders } = useOrders(page);\n\nwatch(page, () => emit('turned'));\n</script>\n\n<template>\n  <p>{{ orders.length }} orders on page {{ page }}</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { watch } from 'vue';\n\nimport { useOrders } from '@/composables/useOrders';\n\nconst { page } = defineProps<{ page: number }>();\nconst emit = defineEmits<{ turned: [] }>();\nconst { orders } = useOrders(() => page);\n\nwatch(\n  () => page,\n  () => emit('turned'),\n);\n</script>\n\n<template>\n  <p>{{ orders.length }} orders on page {{ page }}</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Props, section Reactive Props Destructure https://vuejs.org/guide/components/props.html#reactive-props-destructure",
+            "Vue guide, Props, section Passing Destructured Props into Functions https://vuejs.org/guide/components/props.html#passing-destructured-props-into-functions",
+            "Vue API, Reactivity Utilities, section toRef() https://vuejs.org/api/reactivity-utilities.html#toref"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Computed values",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VREACTIVE-010",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A computed getter only calculates.",
+          "rule": "The getter of a `computed` does not assign to other state, does not sort or reverse a source in place (copy first, TSDESIGN-002), and starts no request, no timer, no DOM change and no `await`. Reading a value that is not reactive is VREACTIVE-014, and a getter of a store is VSTATE-010. **MUST NOT**.",
+          "why": "Vue decides when a getter runs: on the first read, and again on a read after a source changed. An effect inside it runs at moments that nobody chose. `prices.value.sort()` also reorders the list that the rest of the page shows, and an `async` getter gives the page a promise instead of a value.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "`vue/no-side-effects-in-computed-properties` reports an assignment to a ref or to a `reactive` object, and `push`, `sort` and `reverse` on a source. It misses `fetch`, a change through an alias or a helper function, and an outer `let`. `vue/no-async-in-computed-properties` reports an `async` getter, `.then` and `setTimeout`, and misses `fetch()` without `.then`. Both are silent in a `.ts` file and where `computed` has no import from `vue` or `#imports`. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the getters in `.ts` files and the functions that a getter calls.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nimport { loadRate } from '@/services/rates';\n\nconst prices = ref([30, 10, 20]);\nconst sorted = computed(() => prices.value.sort((a, b) => a - b));\nconst rate = computed(async () => await loadRate());\n</script>\n\n<template>\n  <p>{{ sorted }} {{ rate }}</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nimport { useRate } from '@/composables/useRate';\n\nconst prices = ref([30, 10, 20]);\nconst sorted = computed(() => [...prices.value].sort((a, b) => a - b));\nconst { rate } = useRate();\n</script>\n\n<template>\n  <p>{{ sorted }} {{ rate }}</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Computed Properties, section Getters should be side-effect free https://vuejs.org/guide/essentials/computed.html#getters-should-be-side-effect-free"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-011",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Every path of a getter returns a value.",
+          "rule": "Every path through the getter of a `computed` returns a value. A `switch` over a union ends in the `never` check of TS-012, and that branch throws or returns. **MUST**.",
+          "why": "a path without a `return` gives `undefined`, and the page then shows an empty place and no error. For example a label that is built only for `count > 0` is missing when the cart is empty.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "`vue/return-in-computed-property` reports a missing branch, a `return` without a value and a getter without a `return`. It accepts a `never` check whose branch throws or returns, and reports the branch `assertNever(kind);` without `return`. It also reports a `switch` that names every case and has no `default`. It is silent in a `.ts` file and where `computed` has no import from `vue` or `#imports`. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a getter that returns a value on some paths only (TS7030), in `.vue` and `.ts` files, when `noImplicitReturns` is on (TS-013). It does not report a `return` without a value, a getter without a `return`, or a `switch` that names every case and has no `default`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst count = ref(0);\nconst label = computed(() => {\n  if (count.value > 0) {\n    return `${count.value} items`;\n  }\n});\n</script>\n\n<template>\n  <button type=\"button\" @click=\"count++\">{{ label }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst count = ref(0);\nconst label = computed(() => {\n  if (count.value > 0) {\n    return `${count.value} items`;\n  }\n\n  return 'Empty';\n});\n</script>\n\n<template>\n  <button type=\"button\" @click=\"count++\">{{ label }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Computed Properties, section Basic Example https://vuejs.org/guide/essentials/computed.html#basic-example",
+            "Vue API, Reactivity Core, section computed() https://vuejs.org/api/reactivity-core.html#computed"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-012",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "The value of a computed is not changed.",
+          "rule": "Code does not assign to a `computed` and does not change its value in place, as in `doubled.value.push(40)`. It changes the source, also when the getter only looked up an object in it. A `computed` with a `set` function may be assigned to. **MUST NOT**.",
+          "why": "the value is a result, and Vue builds a new one when a source changes. The pushed 40 is gone as soon as `prices` changes. A looked-up object is different: with `computed(() => users.value.find(...))` a change to a field of the result does reach `users` and the page. It still goes through `users`, so that a reader sees where the change happens.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports an assignment to the `.value` of a `computed` without a `set` (TS2540). It does not report `.value.push(40)`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `push`, `sort`, `splice` and an assignment to a field below the `.value` of a `computed`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst prices = ref([30, 10]);\nconst doubled = computed(() => prices.value.map((price) => price * 2));\n\nfunction add() {\n  doubled.value.push(40);\n}\n\nfunction clear() {\n  doubled.value = [];\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"add\">Add to {{ doubled }}</button>\n  <button type=\"button\" @click=\"clear\">Clear</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst prices = ref([30, 10]);\nconst doubled = computed(() => prices.value.map((price) => price * 2));\n\nfunction add() {\n  prices.value.push(20);\n}\n\nfunction clear() {\n  prices.value = [];\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"add\">Add to {{ doubled }}</button>\n  <button type=\"button\" @click=\"clear\">Clear</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Computed Properties, section Avoid mutating computed value https://vuejs.org/guide/essentials/computed.html#avoid-mutating-computed-value",
+            "Vue guide, Computed Properties, section Writable Computed https://vuejs.org/guide/essentials/computed.html#writable-computed"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-013",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A derived value is a computed.",
+          "rule": "A value that follows from other state is a `computed`, not a second ref that a watcher fills. The ref stays for a draft that the user edits and that starts as a copy of a prop or a ref (VSTATE-013 says when a store value may be copied), for a value that arrives later from async work or from a timer (a debounced search text), for a value that needs its own earlier value (a history or a running total), and for a value measured from the DOM. A watcher that resets other state, such as the page number when the search text changes, does not derive a value. **MUST**.",
+          "why": "with a second ref there are two values that can differ. `total` is wrong until the watcher has run, and it stays wrong when somebody adds a third input and forgets the list of sources. A `computed` has no such list. A getter does receive its own earlier result, but it does not run for a change that nobody reads: when a value went from 0 to 1, 2 and 3, each in its own tick, a history kept in a `computed` held only 0 and 3, and one filled by a watcher held all four (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a watcher whose callback only assigns to a ref what it calculates from its sources, and leaves out the values for which the rule keeps the ref, and a reset. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nconst price = ref(10);\nconst amount = ref(2);\nconst total = ref(20);\n\nwatch([price, amount], () => {\n  total.value = price.value * amount.value;\n});\n</script>\n\n<template>\n  <button type=\"button\" @click=\"amount++\">Total {{ total }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst price = ref(10);\nconst amount = ref(2);\nconst total = computed(() => price.value * amount.value);\n</script>\n\n<template>\n  <button type=\"button\" @click=\"amount++\">Total {{ total }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Computed Properties, section Basic Example https://vuejs.org/guide/essentials/computed.html#basic-example",
+            "Vue guide, Computed Properties, section Getting the Previous Value https://vuejs.org/guide/essentials/computed.html#previous",
+            "Vue guide, Watchers, section Basic Example https://vuejs.org/guide/essentials/watchers.html#basic-example"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-014",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A computed does not depend on a value that Vue cannot follow.",
+          "rule": "A `computed` does not depend on a value that changes and is not reactive, such as `Date.now()` or an entry of `localStorage`. Such a value is kept in a ref that a timer or an event listener updates. TSDESIGN-007, with its Vue form in VDESIGN-006, says how the clock comes in. **MUST NOT**.",
+          "why": "Vue keeps the result of a `computed` until a reactive source changes, and nothing tells Vue that the time moved on. `computed(() => Date.now() > dueAt.value)` still says \"on time\" an hour after the deadline.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for the clock, browser storage, `window`, `document` and an outer `let` inside a getter. No tool reports them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useIsLate.ts\nimport { computed, toValue } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useIsLate(dueAt: MaybeRefOrGetter<number>) {\n  const isLate = computed(() => Date.now() > toValue(dueAt));\n\n  return { isLate };\n}\n",
+            "good": "// src/composables/useIsLate.ts\nimport { computed, onMounted, onUnmounted, ref, toValue } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useIsLate(dueAt: MaybeRefOrGetter<number>, readClock: () => number) {\n  const now = ref(readClock());\n  const isLate = computed(() => now.value > toValue(dueAt));\n  let timer: ReturnType<typeof setInterval> | undefined;\n\n  onMounted(() => {\n    timer = setInterval(() => {\n      now.value = readClock();\n    }, 1000);\n  });\n  onUnmounted(() => clearInterval(timer));\n\n  return { isLate };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Computed Properties, section Computed Caching vs. Methods https://vuejs.org/guide/essentials/computed.html#computed-caching-vs-methods"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-015",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A complex computed is split into named ones.",
+          "rule": "A `computed` that takes several steps is split into smaller ones, each with a name that says what it holds. **SHOULD**.",
+          "why": "a name explains a step, and each step can be read and shown on its own. When the page later has to show the shipping cost next to the total, `shippingCost` is already there.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads a getter with several local variables and asks whether each one has a name that the page or another value could use. No tool decides how much is too much.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed } from 'vue';\n\nconst { price, amount, discount } = defineProps<{\n  price: number;\n  amount: number;\n  discount: number;\n}>();\n\nconst total = computed(() => {\n  const net = price * amount;\n  const reduced = net - net * discount;\n  return reduced + (reduced > 50 ? 0 : 5);\n});\n</script>\n\n<template>\n  <p>{{ total }}</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed } from 'vue';\n\nconst { price, amount, discount } = defineProps<{\n  price: number;\n  amount: number;\n  discount: number;\n}>();\n\nconst netPrice = computed(() => price * amount);\nconst reducedPrice = computed(() => netPrice.value * (1 - discount));\nconst shippingCost = computed(() => (reducedPrice.value > 50 ? 0 : 5));\nconst total = computed(() => reducedPrice.value + shippingCost.value);\n</script>\n\n<template>\n  <p>{{ total }}</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue style guide, priority B rules, section Simple computed properties https://vuejs.org/style-guide/rules-strongly-recommended.html#simple-computed-properties"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Watchers",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VREACTIVE-016",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The source of a watcher is something Vue can follow.",
+          "rule": "The first argument of `watch` is a ref, a getter, a `reactive` object or an array of these. It is not a value read from a ref or from a `reactive` object, such as `cart.value.total` or `state.count`. That value goes into a getter: `watch(() => cart.value.total, ...)`. A field of a plain object that holds a ref is a ref, so `watch(wizard.step, ...)` is correct. A ref that holds an object, and a getter that returns one, report only a new object. To follow a field, the getter reads that field. To follow every field of a small object, `deep: true` is set (VREACTIVE-023). A prop as the source is VREACTIVE-009. **MUST**.",
+          "why": "an argument is read once, before `watch` runs. `watch(cart.value.total, ...)` hands over the number 0, and a number never changes. `watch(state.user, ...)` is worse, because it works at first: it follows that one user object and goes silent when the code puts another user in its place. A ref is followed, but not what is inside it: with `form = ref({ name: '' })`, `watch(form, save)` ran 0 times after `form.value.name = 'Ana'` (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports `watch(cart.value.total, ...)` and `watch(state.count, ...)` when the value is a number or a string (TS2769). It does not report an object or an array, or a value inside an array of sources.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a source that reads `.value` or a field of a `reactive` object and is not inside a getter, and for a ref of an object, or a getter that returns one, whose callback is meant to run when a field changes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nconst emit = defineEmits<{ changed: [total: number] }>();\nconst cart = ref({ total: 0 });\n\nwatch(cart.value.total, () => emit('changed', cart.value.total));\n</script>\n\n<template>\n  <button type=\"button\" @click=\"cart.total++\">{{ cart.total }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nconst emit = defineEmits<{ changed: [total: number] }>();\nconst cart = ref({ total: 0 });\n\nwatch(\n  () => cart.value.total,\n  () => emit('changed', cart.value.total),\n);\n</script>\n\n<template>\n  <button type=\"button\" @click=\"cart.total++\">{{ cart.total }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Watch Source Types https://vuejs.org/guide/essentials/watchers.html#watch-source-types",
+            "Vue API, Reactivity Core, section watch() https://vuejs.org/api/reactivity-core.html#watch",
+            "Vue guide, Watchers, section Deep Watchers https://vuejs.org/guide/essentials/watchers.html#deep-watchers"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-017",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "watch and watchEffect each have their case.",
+          "rule": "`watchEffect` is used for code that runs at once and follows everything it reads, also inside the functions it calls. `watch` is used for code that needs the old value, waits for a change, or follows only some of the values it reads. A `watch` with `{ immediate: true }` whose callback only reads its own source again is written as a `watchEffect`, unless a function it calls reads state that must not start it again. A `watch` that hands the new value to a named function, such as `watch(() => route.params.id, load, { immediate: true })` (VROUTE-018), stays a `watch`. A watcher that only fills in a derived value is VREACTIVE-013. **SHOULD**.",
+          "why": "such a `watch` names its source twice, and when the callback starts to read a second value, somebody has to add that value to the source as well. `watchEffect` picks it up. The Vue guide shows this rewrite and says that it helps most when there are several values to follow. A `watchEffect` also follows what the functions it calls read: `track(page.value)` ran again when `user` changed, because `track` reads `user` (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `immediate: true` and compares the source with what the callback reads, and looks at what the functions that a `watchEffect` calls read. No tool compares them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nimport { trackPage } from '@/services/metrics';\n\nconst page = ref(1);\n\nwatch(\n  page,\n  () => {\n    trackPage(page.value);\n  },\n  { immediate: true },\n);\n</script>\n\n<template>\n  <button type=\"button\" @click=\"page++\">Page {{ page }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref, watch, watchEffect } from 'vue';\n\nimport { trackMove, trackPage } from '@/services/metrics';\n\nconst page = ref(1);\n\nwatchEffect(() => {\n  trackPage(page.value);\n});\n\nwatch(page, (to, from) => {\n  trackMove({ from, to });\n});\n</script>\n\n<template>\n  <button type=\"button\" @click=\"page++\">Page {{ page }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section watch vs. watchEffect https://vuejs.org/guide/essentials/watchers.html#watch-vs-watcheffect",
+            "Vue guide, Watchers, section watchEffect() https://vuejs.org/guide/essentials/watchers.html#watcheffect"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-018",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A watchEffect reads what it follows before the first await.",
+          "rule": "A `watchEffect` with an `async` function reads every value it follows before its first `await`. **MUST**.",
+          "why": "Vue notes what the function reads only until the first `await`. When `cents` is read after it, the label is right once, and a later change of `cents` does not run the function again.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a ref, a prop or a `toValue()` that an `async` `watchEffect` reads for the first time below an `await`. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useMoneyLabel.ts\nimport { ref, toValue, watchEffect } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useMoneyLabel(cents: MaybeRefOrGetter<number>) {\n  const label = ref('');\n\n  watchEffect(async (onCleanup) => {\n    const run = { current: true };\n    onCleanup(() => {\n      run.current = false;\n    });\n    const { formatMoney } = await import('@/lib/money');\n    if (run.current) {\n      label.value = formatMoney(toValue(cents));\n    }\n  });\n\n  return { label };\n}\n",
+            "good": "// src/composables/useMoneyLabel.ts\nimport { ref, toValue, watchEffect } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useMoneyLabel(cents: MaybeRefOrGetter<number>) {\n  const label = ref('');\n\n  watchEffect(async (onCleanup) => {\n    const run = { current: true };\n    onCleanup(() => {\n      run.current = false;\n    });\n    const amount = toValue(cents);\n    const { formatMoney } = await import('@/lib/money');\n    if (run.current) {\n      label.value = formatMoney(amount);\n    }\n  });\n\n  return { label };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section watchEffect() https://vuejs.org/guide/essentials/watchers.html#watcheffect"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-019",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A watcher cleans up what each run starts.",
+          "rule": "A watcher stops what its last run started before it runs again: it clears a timer, removes a listener, and aborts a request whose answer it uses, with an `AbortController`. Where the request cannot be aborted, the cleanup sets a flag and the code ignores the late answer. A request that only saves is not aborted. The cleanup is registered with `onWatcherCleanup` before any `await`, or with the `onCleanup` argument of the callback. What starts outside a watcher is VREACTIVE-031. **MUST**.",
+          "why": "when `id` changes from 1 to 2, two requests are open. If the first one answers last, the page for order 2 shows order 1. `onWatcherCleanup` after an `await` only prints a warning and never runs the cleanup, while the `onCleanup` argument works there too.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a timer, a listener, or a request whose answer the watcher uses, without a cleanup, and for `onWatcherCleanup` below an `await`. No tool reports them, and Vue warns about the second only when the code runs.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useOrder.ts\nimport { ref, toValue, watchEffect } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nimport { loadOrder } from '@/services/orders';\nimport type { Order } from '@/services/orders';\n\nexport function useOrder(id: MaybeRefOrGetter<number>) {\n  const order = ref<Order | null>(null);\n  const failed = ref(false);\n\n  watchEffect(async () => {\n    failed.value = false;\n    try {\n      order.value = await loadOrder(toValue(id));\n    } catch {\n      failed.value = true;\n    }\n  });\n\n  return { order, failed };\n}\n",
+            "good": "// src/composables/useOrder.ts\nimport { onWatcherCleanup, ref, toValue, watchEffect } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nimport { loadOrder } from '@/services/orders';\nimport type { Order } from '@/services/orders';\n\nexport function useOrder(id: MaybeRefOrGetter<number>) {\n  const order = ref<Order | null>(null);\n  const failed = ref(false);\n\n  watchEffect(async () => {\n    const controller = new AbortController();\n    onWatcherCleanup(() => controller.abort());\n    failed.value = false;\n    try {\n      order.value = await loadOrder(toValue(id), controller.signal);\n    } catch {\n      if (!controller.signal.aborted) {\n        failed.value = true;\n      }\n    }\n  });\n\n  return { order, failed };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Side Effect Cleanup https://vuejs.org/guide/essentials/watchers.html#side-effect-cleanup",
+            "Vue API, Reactivity Core, section onWatcherCleanup() https://vuejs.org/api/reactivity-core.html#onwatchercleanup"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-020",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A watcher is created while setup runs, or stopped by hand.",
+          "rule": "A watcher is created while setup runs. After a top-level `await` in `<script setup>` that is still the case, and the part of a lifecycle hook before its first `await` counts too. A watcher that is created later (after an `await` in another function, in a timer, in an event handler) is stopped with the function that `watch` returns, or together with the `effectScope` that holds it. A watcher that has to live as long as the app, at module level, in a plugin or in the setup function of a store, is outside this rule. **MUST**.",
+          "why": "Vue stops a watcher together with the component that is active when the watcher is created. After an `await` in an async composable no component is active. A watcher made there kept running after the component was gone (Vue 3.5.48), and Vue printed no warning. Each visit to the page then adds one more.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `watch` and `watchEffect` in an event handler, in a timer and below an `await` in a function, and for the line that stops it or its `effectScope`. Oxlint `vue/no-watch-after-await` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not the check.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useAutosave.ts\nimport { toValue, watch } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nimport { openDraft, saveDraft } from '@/services/drafts';\n\nexport function useAutosave(text: MaybeRefOrGetter<string>) {\n  async function start() {\n    await openDraft();\n    watch(() => toValue(text), saveDraft);\n  }\n\n  return { start };\n}\n",
+            "good": "// src/composables/useAutosave.ts\nimport { ref, toValue, watch } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nimport { openDraft, saveDraft } from '@/services/drafts';\n\nexport function useAutosave(text: MaybeRefOrGetter<string>) {\n  const ready = ref(false);\n\n  watch(\n    () => toValue(text),\n    async (next) => {\n      if (ready.value) {\n        await saveDraft(next);\n      }\n    },\n  );\n\n  async function start() {\n    await openDraft();\n    ready.value = true;\n  }\n\n  return { start };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Stopping a Watcher https://vuejs.org/guide/essentials/watchers.html#stopping-a-watcher"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-021",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A watcher that reads updated DOM runs after the update.",
+          "rule": "A watcher that needs the updated DOM of its own component sets `flush: 'post'`, is a `watchPostEffect`, or awaits `nextTick` (VREACTIVE-033) before it reads. A watcher whose source is the template ref itself needs no `flush`. **MUST**.",
+          "why": "by default a watcher runs before Vue updates the DOM of its component. Code that scrolls a log to the end then measures the old height, and the newest line stays hidden.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a template ref or a DOM query inside a watcher that needs the updated DOM and has no `flush: 'post'`. A read of the DOM before the update, done on purpose, and a watcher whose source is the template ref are left out. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { useTemplateRef, watch } from 'vue';\n\nconst { lines } = defineProps<{ lines: string }>();\nconst box = useTemplateRef('box');\n\nwatch(\n  () => lines,\n  () => {\n    if (box.value) {\n      box.value.scrollTop = box.value.scrollHeight;\n    }\n  },\n);\n</script>\n\n<template>\n  <pre ref=\"box\">{{ lines }}</pre>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { useTemplateRef, watch } from 'vue';\n\nconst { lines } = defineProps<{ lines: string }>();\nconst box = useTemplateRef('box');\n\nwatch(\n  () => lines,\n  () => {\n    if (box.value) {\n      box.value.scrollTop = box.value.scrollHeight;\n    }\n  },\n  { flush: 'post' },\n);\n</script>\n\n<template>\n  <pre ref=\"box\">{{ lines }}</pre>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Callback Flush Timing https://vuejs.org/guide/essentials/watchers.html#callback-flush-timing",
+            "Vue guide, Watchers, section Post Watchers https://vuejs.org/guide/essentials/watchers.html#post-watchers"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-022",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "Watchers do not run synchronously.",
+          "rule": "`flush: 'sync'` and `watchSyncEffect` are not used. One simple value, such as a boolean, may be watched this way with a comment that says why. **SHOULD NOT**.",
+          "why": "a sync watcher runs on every single change. When a loop added 500 names to a list, the sync watcher ran 500 times and the default one ran once (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer searches for `flush: 'sync'` and `watchSyncEffect`, and reads the comment and the source. The pack has no lint rule for them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useUploadQueue.ts\nimport { ref, watch } from 'vue';\n\nimport { saveQueue } from '@/services/uploads';\n\nexport function useUploadQueue() {\n  const names = ref<string[]>([]);\n\n  watch(\n    () => [...names.value],\n    (queue) => saveQueue(queue),\n    { flush: 'sync' },\n  );\n\n  function addAll(files: readonly File[]) {\n    files.forEach((file) => names.value.push(file.name));\n  }\n\n  return { names, addAll };\n}\n",
+            "good": "// src/composables/useUploadQueue.ts\nimport { ref, watch } from 'vue';\n\nimport { saveQueue } from '@/services/uploads';\n\nexport function useUploadQueue() {\n  const names = ref<string[]>([]);\n\n  watch(\n    () => [...names.value],\n    (queue) => saveQueue(queue),\n  );\n\n  function addAll(files: readonly File[]) {\n    files.forEach((file) => names.value.push(file.name));\n  }\n\n  return { names, addAll };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Sync Watchers https://vuejs.org/guide/essentials/watchers.html#sync-watchers"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-023",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "A large object is not watched deeply.",
+          "rule": "`deep: true` is not used on large data, or when the callback needs only some of the fields. The watcher names those fields in a getter, or limits the depth with a number such as `deep: 1`. A small object whose every field the callback uses, such as a form that is saved as a whole, may be watched deeply. A `reactive` object as the source is watched deeply although `deep` is not written. **SHOULD NOT**.",
+          "why": "a deep watcher visits every nested field to follow it, and it runs for changes that do not matter. A watcher on a whole order, meant for its status, also runs for each letter typed into a line of the order.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `deep: true` and for a `reactive` object as the source, compares them with the fields that the callback reads, and asks how large the object can get. No tool reports them.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nconst emit = defineEmits<{ status: [status: string] }>();\nconst order = ref({ status: 'open', lines: [{ name: 'Lamp', amount: 1 }] });\n\nwatch(order, (next) => emit('status', next.status), { deep: true });\n</script>\n\n<template>\n  <button type=\"button\" @click=\"order.status = 'paid'\">{{ order.status }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref, watch } from 'vue';\n\nconst emit = defineEmits<{ status: [status: string] }>();\nconst order = ref({ status: 'open', lines: [{ name: 'Lamp', amount: 1 }] });\n\nwatch(\n  () => order.value.status,\n  (status) => emit('status', status),\n);\n</script>\n\n<template>\n  <button type=\"button\" @click=\"order.status = 'paid'\">{{ order.status }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Watchers, section Deep Watchers https://vuejs.org/guide/essentials/watchers.html#deep-watchers"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Composables",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VREACTIVE-024",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The name of a composable starts with use.",
+          "rule": "A composable is a function that uses the Composition API to hold state or logic. Its name starts with `use` and is written in camelCase, as in `useCounter`. **SHOULD**.",
+          "why": "the name tells the reader that the function belongs in setup and may register watchers and lifecycle hooks (VREACTIVE-025). `counterState()` looks like a plain function that can be called anywhere.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the name of each new function that calls `ref`, `computed`, `watch` or a lifecycle hook. No tool reads it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/counterState.ts\nimport { ref } from 'vue';\n\nexport function counterState() {\n  const count = ref(0);\n\n  function increase() {\n    count.value++;\n  }\n\n  return { count, increase };\n}\n",
+            "good": "// src/composables/useCounter.ts\nimport { ref } from 'vue';\n\nexport function useCounter() {\n  const count = ref(0);\n\n  function increase() {\n    count.value++;\n  }\n\n  return { count, increase };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Naming https://vuejs.org/guide/reusability/composables.html#naming"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-025",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A composable is called synchronously during setup.",
+          "rule": "A composable is called while `<script setup>` runs or in another composable, and in some cases in a lifecycle hook such as `onMounted`. It is not called in an event handler, in another callback or after an `await`. Only at the top level of `<script setup>` is a call after an `await` fine. Outside this rule are the setup function of a Pinia store, a Nuxt plugin or route middleware, a function run by an `effectScope` that the code stops, and a test (VTEST-018). VSTATE-011 and VSTATE-015 say where a store function such as `useCartStore()` is called. **MUST**.",
+          "why": "the hooks and watchers of a composable attach to the component that is being set up. In a click handler there is none, so a hook such as `onMounted` does not run, and each click adds a watcher that nothing stops. Inside `onMounted` the component is known, but a second `onMounted` registered there comes too late: it never ran, and Vue printed no warning (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a call of a `use` function inside another function that is not a composable and not one of the places outside this rule, and below an `await` in an async composable. No tool reports it. Vue warns at run time when such a call registers a hook, and says nothing about a watcher.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nimport { useWindowWidth } from '@/composables/useWindowWidth';\n\nconst columns = ref(1);\n\nfunction fitColumns() {\n  const { width } = useWindowWidth();\n  columns.value = Math.floor(width.value / 300);\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"fitColumns\">{{ columns }} columns</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nimport { useWindowWidth } from '@/composables/useWindowWidth';\n\nconst columns = ref(1);\nconst { width } = useWindowWidth();\n\nfunction fitColumns() {\n  columns.value = Math.floor(width.value / 300);\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"fitColumns\">{{ columns }} columns</button>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Usage Restrictions https://vuejs.org/guide/reusability/composables.html#usage-restrictions",
+            "Vue guide, Testing, section Testing Composables https://vuejs.org/guide/scaling-up/testing.html#testing-composables",
+            "Vue API, Reactivity Advanced, section effectScope() https://vuejs.org/api/reactivity-advanced.html#effectscope",
+            "Pinia, Dealing with Composables, section Setup Stores https://pinia.vuejs.org/cookbook/composables.html#Setup-Stores",
+            "Nuxt, Auto-imports, section Vue and Nuxt Composables https://nuxt.com/docs/4.x/guide/concepts/auto-imports#vue-and-nuxt-composables"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-026",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "An argument that may change accepts a ref or a getter.",
+          "rule": "A parameter of a composable whose value the caller may want to change later is typed `MaybeRefOrGetter<T>`. The caller then passes a plain value, a ref or a getter. **SHOULD**.",
+          "why": "with `usePriceLabel(cents: number)` the label can never follow the price, whatever the caller does. With `MaybeRefOrGetter<number>` the same call with a plain number still works.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks at each plain parameter of a composable and asks whether a caller could hold it in a ref or a prop. No tool knows that.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/usePriceLabel.ts\nimport { computed } from 'vue';\n\nexport function usePriceLabel(cents: number) {\n  const label = computed(() => `${(cents / 100).toFixed(2)} EUR`);\n\n  return { label };\n}\n",
+            "good": "// src/composables/usePriceLabel.ts\nimport { computed, toValue } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function usePriceLabel(cents: MaybeRefOrGetter<number>) {\n  const label = computed(() => `${(toValue(cents) / 100).toFixed(2)} EUR`);\n\n  return { label };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Input Arguments https://vuejs.org/guide/reusability/composables.html#input-arguments",
+            "Vue API, Reactivity Utilities, section toValue() https://vuejs.org/api/reactivity-utilities.html#tovalue"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-027",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A parameter is read where its value is followed.",
+          "rule": "A composable that has to follow a parameter reads it with `toValue()` inside the `computed`, the `watchEffect` or the getter of the `watch` that uses it, or in a function that runs later, such as a click handler. It does not read it once in its body, with `toValue`, `unref` or `.value`. A parameter that it does not follow, such as a start value, may be read once. A start value says so in its name, as in `initialCount`. **MUST**.",
+          "why": "`toValue()` reads the value at the moment of the call. In the body that is the moment of setup: the caller passes a ref as VREACTIVE-008 asks, and the label still shows the first price.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `toValue()`, `unref()` and `.value` of a parameter in the body of a composable, outside every `computed`, effect, getter and inner function, and leaves out a parameter that the composable does not follow. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/usePriceLabel.ts\nimport { computed, toValue } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function usePriceLabel(cents: MaybeRefOrGetter<number>) {\n  const amount = toValue(cents);\n  const label = computed(() => `${(amount / 100).toFixed(2)} EUR`);\n\n  return { label };\n}\n",
+            "good": "// src/composables/usePriceLabel.ts\nimport { computed, toValue } from 'vue';\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function usePriceLabel(cents: MaybeRefOrGetter<number>) {\n  const label = computed(() => `${(toValue(cents) / 100).toFixed(2)} EUR`);\n\n  return { label };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Input Arguments https://vuejs.org/guide/reusability/composables.html#input-arguments",
+            "Vue guide, Composables, section Accepting Reactive State https://vuejs.org/guide/reusability/composables.html#accepting-reactive-state"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-028",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A composable returns a plain object of refs.",
+          "rule": "A composable returns a plain object that holds refs and functions, and not a `reactive` object. A composable with one value may return that one ref by itself. A value that the `return` reads with `.value` is VREACTIVE-008. **SHOULD**.",
+          "why": "the caller can then write `const { count, increase } = useCounter()` and `count` stays linked. With a `reactive` object the same line gives a copy: `count` stays 0 after `increase()`. A caller who wants one object can still make it from the refs (VREACTIVE-007).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the `return` of a composable. No tool reports a `reactive` object there.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useCounter.ts\n// oxlint-disable-next-line no-restricted-imports -- the caller gets one object with every field\nimport { reactive } from 'vue';\n\nexport function useCounter() {\n  const counter = reactive({ count: 0, increase });\n\n  function increase() {\n    counter.count++;\n  }\n\n  return counter;\n}\n",
+            "good": "// src/composables/useCounter.ts\nimport { ref } from 'vue';\n\nexport function useCounter() {\n  const count = ref(0);\n\n  function increase() {\n    count.value++;\n  }\n\n  return { count, increase };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Return Values https://vuejs.org/guide/reusability/composables.html#return-values"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-029",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A composable is in a .ts file.",
+          "rule": "A composable is written in a `.ts` file and not in a `.vue` file. VTOOL-008 gives the reason for async work. **SHOULD**.",
+          "why": "a second component and a test can import it from there. `useCounter` inside `<script setup>` belongs to that one component, and a test has to mount the component to reach it (TSTEST-003).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a function whose name starts with `use` and that is declared in a `.vue` file. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { ref } from 'vue';\n\nfunction useCounter() {\n  const count = ref(0);\n\n  function increase() {\n    count.value++;\n  }\n\n  return { count, increase };\n}\n\nconst { count, increase } = useCounter();\n</script>\n\n<template>\n  <button type=\"button\" @click=\"increase\">{{ count }}</button>\n</template>\n",
+            "good": "// src/composables/useCounter.ts\nimport { ref } from 'vue';\n\nexport function useCounter() {\n  const count = ref(0);\n\n  function increase() {\n    count.value++;\n  }\n\n  return { count, increase };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Mouse Tracker Example https://vuejs.org/guide/reusability/composables.html#mouse-tracker-example",
+            "Vue guide, Composables, section Extracting Composables for Code Organization https://vuejs.org/guide/reusability/composables.html#extracting-composables-for-code-organization"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Lifecycle",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VREACTIVE-030",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A lifecycle hook is registered while setup runs.",
+          "rule": "A hook such as `onMounted` is registered while setup runs. It is not registered after an `await` in an async composable, in a nested async function or in a hand-written `async setup()`, and not in a timer. After a top-level `await` in `<script setup>` it still works, which is not true for `defineExpose` (VSFC-013). A cleanup hook such as `onUnmounted` may also be registered inside `onMounted`, before its first `await`. **MUST**.",
+          "why": "Vue attaches a hook to the component that is being set up. After an `await` in an async composable there is none: the function given to `onMounted` does not run, the listener it should add is missing, and only a warning in the console says so. At the top level of `<script setup>` the compiler restores the component after each `await`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a hook below an `await` in an async function, and for an `async` composable. Oxlint `vue/no-lifecycle-after-await` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not the check.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useShortcutHelp.ts\nimport { onMounted, onUnmounted, ref } from 'vue';\n\nimport { loadShortcuts } from '@/services/shortcuts';\n\nexport async function useShortcutHelp() {\n  const open = ref(false);\n  const shortcuts = ref(await loadShortcuts());\n\n  function toggle(event: KeyboardEvent) {\n    open.value = event.key === '?' ? !open.value : open.value;\n  }\n\n  onMounted(() => window.addEventListener('keydown', toggle));\n  onUnmounted(() => window.removeEventListener('keydown', toggle));\n\n  return { open, shortcuts };\n}\n",
+            "good": "// src/composables/useShortcutHelp.ts\nimport { onMounted, onUnmounted, ref } from 'vue';\n\nimport { loadShortcuts } from '@/services/shortcuts';\n\nexport function useShortcutHelp() {\n  const open = ref(false);\n  const shortcuts = ref<string[]>([]);\n\n  function toggle(event: KeyboardEvent) {\n    open.value = event.key === '?' ? !open.value : open.value;\n  }\n\n  onMounted(async () => {\n    window.addEventListener('keydown', toggle);\n    shortcuts.value = await loadShortcuts();\n  });\n  onUnmounted(() => window.removeEventListener('keydown', toggle));\n\n  return { open, shortcuts };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Lifecycle Hooks, section Registering Lifecycle Hooks https://vuejs.org/guide/essentials/lifecycle.html#registering-lifecycle-hooks",
+            "Vue guide, Composables, section Usage Restrictions https://vuejs.org/guide/reusability/composables.html#usage-restrictions"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-031",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "What a component starts, it stops.",
+          "rule": "Whatever a component or a composable starts (a listener, a timer, a subscription, an observer) is stopped at the latest in `onUnmounted`. A composable may use `onScopeDispose` instead. That includes what an event handler starts later. Nothing that needs a cleanup starts in the body of setup. A call that ends by itself with the component, such as `$subscribe` of a Pinia store or a composable that cleans up after itself, may stand there. What a watcher starts is VREACTIVE-019. **MUST**.",
+          "why": "an interval that nobody clears keeps running after the page is left, and the next visit adds another one. In the body of setup it also runs when the server renders the page. The server never runs `onUnmounted`, so the interval stays there for good.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `addEventListener`, `setInterval`, `setTimeout`, `subscribe` and `new ...Observer`, and for the line that ends each of them. A `$subscribe` with `detached: true` does not end by itself. No tool pairs the two.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/useElapsedSeconds.ts\nimport { ref } from 'vue';\n\nexport function useElapsedSeconds() {\n  const seconds = ref(0);\n\n  setInterval(() => {\n    seconds.value++;\n  }, 1000);\n\n  return { seconds };\n}\n",
+            "good": "// src/composables/useElapsedSeconds.ts\nimport { onMounted, onUnmounted, ref } from 'vue';\n\nexport function useElapsedSeconds() {\n  const seconds = ref(0);\n  let timer: ReturnType<typeof setInterval> | undefined;\n\n  onMounted(() => {\n    timer = setInterval(() => {\n      seconds.value++;\n    }, 1000);\n  });\n  onUnmounted(() => clearInterval(timer));\n\n  return { seconds };\n}\n"
+          },
+          "sources": [
+            "Vue guide, Composables, section Side Effects https://vuejs.org/guide/reusability/composables.html#side-effects",
+            "Vue guide, Server-Side Rendering, section Component Lifecycle Hooks https://vuejs.org/guide/scaling-up/ssr.html#component-lifecycle-hooks",
+            "Vue API, Reactivity Advanced, section onScopeDispose() https://vuejs.org/api/reactivity-advanced.html#onscopedispose",
+            "Pinia, State, section Detaching subscriptions https://pinia.vuejs.org/core-concepts/state.html#Detaching-subscriptions"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-032",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The DOM is read from onMounted onward.",
+          "rule": "Code reads the DOM and template refs in `onMounted` or later, not in the body of setup. A watcher or an effect created in setup may read a template ref when it handles `null`. Where a `v-if` can remove the element, the code checks the template ref for `null`. **MUST**.",
+          "why": "the elements do not exist while setup runs, so the template ref is still `null` and `field.value.focus()` throws. When the server renders the page, there is no `document` at all.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a field or a method of a `useTemplateRef` value that is used without a check for `null` (TS18047), wherever it stands. It does not report `field.value?.focus()` in the body of setup, which does nothing.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a template ref and for `document` in the body of setup, outside every watcher, effect and function.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { useTemplateRef } from 'vue';\n\nconst field = useTemplateRef('field');\n\nfield.value.focus();\n</script>\n\n<template>\n  <label>Search <input ref=\"field\" type=\"search\" /></label>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { onMounted, useTemplateRef } from 'vue';\n\nconst field = useTemplateRef('field');\n\nonMounted(() => {\n  field.value?.focus();\n});\n</script>\n\n<template>\n  <label>Search <input ref=\"field\" type=\"search\" /></label>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Template Refs, section Accessing the Refs https://vuejs.org/guide/essentials/template-refs.html#accessing-the-refs",
+            "Vue guide, Server-Side Rendering, section Access to Platform-Specific APIs https://vuejs.org/guide/scaling-up/ssr.html#access-to-platform-specific-apis"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-033",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "nextTick is awaited, without a callback.",
+          "rule": "Code that needs the updated DOM writes `await nextTick()` and reads the DOM in the lines below. `nextTick` gets no callback. **MUST**.",
+          "why": "the docs allow a callback as well as an `await`, and both work. Using only one form is this pack's choice: the code then reads from top to bottom. Only a missing wait breaks code: in `nextTick(); field.value?.focus()` the field that a `v-if` just switched on is not there yet.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "`vue/next-tick-style` with the option `promise` reports `nextTick()` without `await`, `nextTick(callback)` and `await nextTick(callback)`, in `<script setup>` too. It also reports `return nextTick()` and `const done = nextTick()`, and stays silent on `nextTick().then(...)`. It is silent in a `.ts` file and where `nextTick` is auto-imported. `vue/valid-next-tick` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not a check here. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the `nextTick` calls in `.ts` files and looks for `.then`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { nextTick, ref, useTemplateRef } from 'vue';\n\nconst editing = ref(false);\nconst field = useTemplateRef('field');\n\nfunction edit() {\n  editing.value = true;\n  nextTick(() => {\n    field.value?.focus();\n  });\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"edit\">Edit</button>\n  <label v-if=\"editing\">Name <input ref=\"field\" type=\"text\" /></label>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { nextTick, ref, useTemplateRef } from 'vue';\n\nconst editing = ref(false);\nconst field = useTemplateRef('field');\n\nasync function edit() {\n  editing.value = true;\n  await nextTick();\n  field.value?.focus();\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"edit\">Edit</button>\n  <label v-if=\"editing\">Name <input ref=\"field\" type=\"text\" /></label>\n</template>\n"
+          },
+          "sources": [
+            "Vue API, Global API General, section nextTick() https://vuejs.org/api/general.html#nexttick"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-034",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "onUpdated does not change state.",
+          "rule": "The function given to `onUpdated` does not change the state of the component. Work that follows one change is in a watcher with `flush: 'post'` on that value, or after `await nextTick()`. **MUST NOT**.",
+          "why": "`onUpdated` runs after every DOM update of the component. A state change inside it causes the next update, which runs it again, and this can go on without end.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for an assignment inside `onUpdated` and in the functions it calls. No tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { onUpdated, ref, useTemplateRef } from 'vue';\n\nconst { text } = defineProps<{ text: string }>();\nconst box = useTemplateRef('box');\nconst height = ref(0);\n\nonUpdated(() => {\n  height.value = box.value?.offsetHeight ?? 0;\n});\n</script>\n\n<template>\n  <p ref=\"box\">{{ text }}</p>\n  <p>{{ height }} pixels high</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { onMounted, ref, useTemplateRef, watch } from 'vue';\n\nconst { text } = defineProps<{ text: string }>();\nconst box = useTemplateRef('box');\nconst height = ref(0);\n\nfunction measure() {\n  height.value = box.value?.offsetHeight ?? 0;\n}\n\nonMounted(measure);\nwatch(() => text, measure, { flush: 'post' });\n</script>\n\n<template>\n  <p ref=\"box\">{{ text }}</p>\n  <p>{{ height }} pixels high</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue API, Composition API Lifecycle Hooks, section onUpdated() https://vuejs.org/api/composition-api-lifecycle.html#onupdated"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Provide and inject",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VREACTIVE-035",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "An injection key is a typed symbol in its own file.",
+          "rule": "The key for `provide` and `inject` is a symbol typed with `InjectionKey<T>`. It is exported from its own `.ts` file, and both sides import it. **SHOULD**.",
+          "why": "the type travels with the key, so the provider is checked and the injecting component knows what it gets. When two parts of an app both choose the string `'theme'`, the nearest provider wins without a message. Two symbols never clash.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a string as the first argument of `provide` and `inject`. `vue-tsc` only helps when `inject('theme')` has no type argument and no default: the value is then `unknown` and its use is reported (TS18046). It accepts a string in `provide`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { provide, readonly, ref } from 'vue';\n\nconst theme = ref<'light' | 'dark'>('light');\n\nprovide('theme', readonly(theme));\n</script>\n\n<template>\n  <slot />\n</template>\n",
+            "good": "// src/keys/themeKey.ts\nimport type { InjectionKey, Ref } from 'vue';\n\nexport type Theme = 'light' | 'dark';\nexport const themeKey: InjectionKey<Readonly<Ref<Theme>>> = Symbol('theme');\n\n// src/composables/useThemeProvider.ts\nimport { provide, readonly, ref } from 'vue';\n\nimport { themeKey } from '@/keys/themeKey';\nimport type { Theme } from '@/keys/themeKey';\n\nexport function useThemeProvider() {\n  const theme = ref<Theme>('light');\n\n  provide(themeKey, readonly(theme));\n\n  return { theme };\n}\n\n// src/composables/useTheme.ts\nimport { inject, ref } from 'vue';\n\nimport { themeKey } from '@/keys/themeKey';\n\nexport function useTheme() {\n  return inject(themeKey, ref('light'));\n}\n"
+          },
+          "sources": [
+            "Vue guide, Provide / Inject, section Working with Symbol Keys https://vuejs.org/guide/components/provide-inject.html#working-with-symbol-keys",
+            "Vue guide, TypeScript with Composition API, section Typing Provide / Inject https://vuejs.org/guide/typescript/composition-api.html#typing-provide-inject"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-036",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The provider makes the changes.",
+          "rule": "The component that provides state also changes it. It provides `readonly(state)`, and not the writable ref. Where a component below has to change the state, a function that makes the change is provided with it. **SHOULD**.",
+          "why": "with a writable ref every component below can set `count`, and a wrong number could come from any of them. With `readonly` and `addItem` there is one place to look. The Vue guide also shows a provided ref that stays writable, next to an update function. That works, and `readonly` is this pack's choice.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `ref` or a `reactive` object that goes into `provide` without `readonly`, which no tool reports. Once `readonly` is there and the key is typed `Readonly<Ref<T>>`, `vue-tsc` reports a write in the injecting component (TS2540). A key typed `Ref<T>` accepts the `readonly` ref and hides it: the write compiles, and Vue only warns at run time.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { provide, ref } from 'vue';\n\nimport { cartKey } from '@/keys/cartKey';\n\nconst count = ref(0);\n\nfunction addItem() {\n  count.value++;\n}\n\nprovide(cartKey, { count, addItem });\n</script>\n\n<template>\n  <slot />\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { provide, readonly, ref } from 'vue';\n\nimport { cartKey } from '@/keys/cartKey';\n\nconst count = ref(0);\n\nfunction addItem() {\n  count.value++;\n}\n\nprovide(cartKey, { count: readonly(count), addItem });\n</script>\n\n<template>\n  <slot />\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Provide / Inject, section Working with Reactivity https://vuejs.org/guide/components/provide-inject.html#working-with-reactivity",
+            "Vue API, Reactivity Core, section readonly() https://vuejs.org/api/reactivity-core.html#readonly"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VREACTIVE-037",
+          "family": "vue-reactivity",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A missing provider is handled.",
+          "rule": "A component or a composable that injects a value passes a default to `inject`, throws an error that names the missing key, or handles `undefined` where it reads the value, such as `theme?.value ?? 'light'`. A bare `cart?.count.value` only hides the missing parent and does not count. The type is not silenced with `inject(key)!` (TS-007). **MUST**.",
+          "why": "`inject` gives `undefined` when no parent provides the key. Vue prints a warning and carries on, and the page breaks later, at the first read of a field, far from the parent that is missing.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports the use of an `inject(key)` value without a check (TS18048). It does not report `inject(key)!`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `!` behind `inject(...)`, and for a `?.` on the injected value without a fallback. The Oxlint rule `typescript/no-non-null-assertion` reports the `!`, together with every other `!` in the code, and this pack does not ask for that rule.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed, inject } from 'vue';\n\nimport { cartKey } from '@/keys/cartKey';\nimport { themeKey } from '@/keys/themeKey';\n\nconst theme = inject(themeKey)!;\nconst cart = inject(cartKey);\nconst label = computed(() => `${cart.count.value} items`);\n</script>\n\n<template>\n  <p :class=\"theme\">{{ label }}</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, inject, ref } from 'vue';\n\nimport { cartKey } from '@/keys/cartKey';\nimport { themeKey } from '@/keys/themeKey';\nimport type { Theme } from '@/keys/themeKey';\n\nconst theme = inject(themeKey, ref<Theme>('light'));\nconst cart = inject(cartKey);\n\nif (!cart) {\n  throw new Error('This component needs a parent that provides cartKey.');\n}\n\nconst label = computed(() => `${cart.count.value} items`);\n</script>\n\n<template>\n  <p :class=\"theme\">{{ label }}</p>\n</template>\n"
+          },
+          "sources": [
+            "Vue guide, Provide / Inject, section Injection Default Values https://vuejs.org/guide/components/provide-inject.html#injection-default-values",
+            "Vue guide, TypeScript with Composition API, section Typing Provide / Inject https://vuejs.org/guide/typescript/composition-api.html#typing-provide-inject"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }

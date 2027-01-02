@@ -149,7 +149,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 |---|---|
 | Any change in any language | `../core-kanon/references/core.md` |
 | A `.vue` file: `<script setup>`, props, emits, slots, `v-model`, the template | `references/vue-components.md` |
-| Refs, computed values, watchers, a composable, a lifecycle hook | `references/vue-reactivity.md` |
+| Refs, computed values, watchers, a composable, a lifecycle hook, `provide` and `inject` | `references/vue-reactivity.md` |
 | A Pinia store, or a component that uses one | `references/vue-state.md` |
 | The route table, a navigation guard, a lazy route, a link | `references/vue-routing.md` |
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
