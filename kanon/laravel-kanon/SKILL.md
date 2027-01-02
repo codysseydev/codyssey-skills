@@ -42,6 +42,7 @@ Rules use RFC-2119 keywords, and they mean it:
    handler, controller, request (when it reads input), resource, route entry, and
    tests together. A write slice that nothing calls over HTTP has no controller,
    request, resource or route.
+   Controllers that share a handler share its folder (ORCH-022).
 3. Modules are bounded contexts. Nothing crosses a module boundary except contracts
    and domain events. No cross-module imports, relationships, or foreign keys. A
    module's tests may import another module's factory and its model type to seed

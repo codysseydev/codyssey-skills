@@ -47,8 +47,8 @@
             }
           ],
           "examples": {
-            "bad": "declare(strict_types=1);\n\nnamespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(Request $request): void\n    {\n        $this->bus->dispatch(new InviteMemberCommand(\n            teamId: $request->input('team_id'),\n            invitedBy: $request->user_id,\n            role: $request->input('role'),\n            email: $request->input('email'),\n        ));\n    }\n}",
-            "good": "declare(strict_types=1);\n\nnamespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(Request $request, string $teamId): void\n    {\n        $this->bus->dispatch(new InviteMemberCommand(\n            teamId: $teamId,\n            invitedBy: $request->user()->id,\n            email: $request->input('email'),\n        ));\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Foundation\\Http\\FormRequest;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal class InviteMemberRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return ['email' => ['required', 'email']];\n    }\n}\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(InviteMemberRequest $request): JsonResponse\n    {\n        $this->bus->dispatch(new InviteMemberCommand(\n            teamId: $request->input('team_id'),\n            invitedBy: $request->user_id,\n            role: $request->input('role'),\n            email: $request->validated('email'),\n        ));\n\n        return new JsonResponse(null, 204);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Foundation\\Http\\FormRequest;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal class InviteMemberRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return ['email' => ['required', 'email']];\n    }\n}\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(InviteMemberRequest $request, string $teamId): JsonResponse\n    {\n        $this->bus->dispatch(new InviteMemberCommand(\n            teamId: $teamId,\n            invitedBy: $request->user()->id,\n            email: $request->validated('email'),\n        ));\n\n        return new JsonResponse(null, 204);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -119,12 +119,13 @@
           "family": "authorization",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "An owned-resource handler **MUST** resolve actor plus resource through a model method that asserts membership/ownership and throws: `Team::findByIdForMemberOrFail($teamId, $userId)` for reads, `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged writes. Never `find()` plus a manual check in the handler. The model method **MUST** put both ids in its query (AUTH-002), not load the record by id and compare the owner or the membership afterwards. When no row matches it **MUST** throw the domain exception that renders itself as 403 (AUTH-004), so an unknown id and another user's record get the same 403.",
+          "rule": "An owned-resource handler **MUST** resolve actor plus resource through a model method that asserts membership/ownership and throws: `Team::findByIdForMemberOrFail($teamId, $userId)` for reads, `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged writes. Never `find()` plus a manual check in the handler. The model method **MUST** put both ids in its query (AUTH-002), not load the record by id and compare the owner or the membership afterwards. When no row matches it **MUST** throw the domain exception that renders itself as 403 (AUTH-004), so an unknown id and another user's record get the same 403. Two cases have no user id to put in the query, and there the handler loads the record by its id alone with `findOrFail()`. First, no signed-in user started the work: a scheduled command, for example, or the job that processes a verified webhook. Second, a link that meets AUTH-002 stands in for the user; its verified signature vouches for the id, or its token finds the record. A request of a signed-in user **MUST NOT** reach such a handler, directly or through a job, listener or console command: work that continues what a user started carries that user's id and keeps both ids in the query.",
           "applies_to": [
             "owned-resource handlers"
           ],
           "allowed_in": [
-            "query handlers for genuinely public, ownerless data"
+            "query handlers for genuinely public, ownerless data",
+            "handlers of work that no signed-in user started, and of a link that meets AUTH-002"
           ],
           "detect": {
             "paths": [
@@ -140,7 +141,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a `find()` call on a model inside a handler class. Cannot tell whether the model is owned or whether the check after it is an ownership check, so each finding needs review.",
+              "coverage": "Flags a `find()` call on a model inside a handler class. Cannot tell whether the model is owned or whether the check after it is an ownership check, so each finding needs review. A lookup by id alone is no finding when no request of a signed-in user reaches the handler; check who dispatches its command or query.",
               "status": "draft"
             }
           ],

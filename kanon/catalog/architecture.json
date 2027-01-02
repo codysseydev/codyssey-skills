@@ -33,7 +33,7 @@
           ],
           "examples": {
             "bad": "declare(strict_types=1);\n\nnamespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
-            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function handle(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
+            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function handle(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findByIdForUserOrFail($command->subscriptionId, $command->userId)->renew();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -146,7 +146,8 @@
             "Write slice: `{Action}Command`, `{Action}CommandHandler`, `{Action}Controller`, `{Action}Request` (when the action reads request input, HTTP-009), `{Action}Resource` (when a body is returned), a named route, tests, and a past-tense domain event when state changes.",
             "Write slice with no HTTP route (its command is dispatched by a job, a listener or a console command, for example): `{Action}Command`, `{Action}CommandHandler`, tests, the command's entry in the module's `Bus::map([...])` (ARCH-009), and a past-tense domain event when state changes. It has no controller, request, resource or named route; that they are missing is not a violation.",
             "Batch command (a console command that dispatches another slice's command once per row, ARCH-017): the console command and its tests. It needs no command or handler of its own; that they are missing is not a violation.",
-            "Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`, `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria listing **MAY** omit the query object."
+            "Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`, `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria listing **MAY** omit the query object.",
+            "Shared handler (ORCH-022): controllers that dispatch the same command or query sit in the folder of that action. Each further controller and its resource are named after what they do (`ShowPackingSlipController`, `PackingSlipResource`) and have their own named route and tests; they need no command, query or handler of their own, and that these are missing is not a violation."
           ],
           "detect": {
             "paths": [
@@ -230,8 +231,8 @@
             }
           ],
           "examples": {
-            "bad": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
-            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(Request $request, string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId, $request->user()->id));\n\n        return new JsonResponse(null, 204);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(Request $request, string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId, $request->user()->id));\n\n        return new JsonResponse(null, 204);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -505,7 +506,7 @@
           ],
           "examples": {
             "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
-            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function handle(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function handle(IssueInvoiceCommand $command): void\n    {\n        Invoice::findByIdForUserOrFail($command->invoiceId, $command->userId)->issue();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",

@@ -179,7 +179,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.",
+          "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. An owned record looked up for a user is not a plain id lookup: its finder throws the 403 exception of AUTH-003. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.",
           "detect": {
             "signals": [
               "->find($",
@@ -412,8 +412,8 @@
             }
           ],
           "examples": {
-            "bad": "declare(strict_types=1);\n\nnamespace App\\Observability;\n\nuse Illuminate\\Contracts\\Foundation\\Application;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\ServiceProvider;\nuse Illuminate\\Support\\Str;\n\nfinal readonly class CorrelationId\n{\n    public function __construct(public string $value) {}\n}\n\nfinal class ObservabilityServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->singleton(\n            CorrelationId::class,\n            static function (Application $app): CorrelationId {\n                $header = $app->make(Request::class)->header('X-Correlation-Id');\n\n                return new CorrelationId(is_string($header) && Str::isUuid($header) ? $header : (string) Str::uuid());\n            },\n        );\n    }\n}",
-            "good": "declare(strict_types=1);\n\nnamespace App\\Observability;\n\nuse Illuminate\\Contracts\\Foundation\\Application;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\ServiceProvider;\nuse Illuminate\\Support\\Str;\n\nfinal readonly class CorrelationId\n{\n    public function __construct(public string $value) {}\n}\n\nfinal class ObservabilityServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->scoped(\n            CorrelationId::class,\n            static function (Application $app): CorrelationId {\n                $header = $app->make(Request::class)->header('X-Correlation-Id');\n\n                return new CorrelationId(is_string($header) && Str::isUuid($header) ? $header : (string) Str::uuid());\n            },\n        );\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace Framework\\Observability;\n\nuse Illuminate\\Contracts\\Foundation\\Application;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\ServiceProvider;\nuse Illuminate\\Support\\Str;\n\nfinal readonly class CorrelationId\n{\n    public function __construct(public string $value) {}\n}\n\nfinal class ObservabilityServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->singleton(\n            CorrelationId::class,\n            static function (Application $app): CorrelationId {\n                $header = $app->make(Request::class)->header('X-Correlation-Id');\n\n                return new CorrelationId(is_string($header) && Str::isUuid($header) ? $header : (string) Str::uuid());\n            },\n        );\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Framework\\Observability;\n\nuse Illuminate\\Contracts\\Foundation\\Application;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\ServiceProvider;\nuse Illuminate\\Support\\Str;\n\nfinal readonly class CorrelationId\n{\n    public function __construct(public string $value) {}\n}\n\nfinal class ObservabilityServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->scoped(\n            CorrelationId::class,\n            static function (Application $app): CorrelationId {\n                $header = $app->make(Request::class)->header('X-Correlation-Id');\n\n                return new CorrelationId(is_string($header) && Str::isUuid($header) ? $header : (string) Str::uuid());\n            },\n        );\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
@@ -668,7 +668,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by.",
+          "rule": "A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by. Work that no signed-in user started (AUTH-003) has no acting user either; its command carries the ids of the records it works on. A job that continues what a user started carries that user's id.",
           "why": "Queued jobs and console commands have no logged-in user",
           "detect": {
             "paths": [
@@ -900,7 +900,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.",
+          "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler. One exception: when that handler looks the record up for its user and no signed-in user started this work (AUTH-003), the work has a command and a handler of its own, and both handlers call the same model method, so the use-case logic still exists once.",
           "detect": {
             "paths": [
               "**/*Job.php",
@@ -914,7 +914,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "review: a console command or queued job that calls a model or repository directly while a handler for the same action exists, or that dispatches a different command, query or handler than the controller does; two entry points that contain the same sequence of domain calls",
+              "coverage": "review: a console command or queued job that calls a model or repository directly while a handler for the same action exists, or that dispatches a different command, query or handler than the controller does outside the exception of AUTH-003; two entry points that contain the same sequence of domain calls",
               "status": "draft"
             }
           ],
@@ -1187,7 +1187,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a held model is either read again by the worker before the job's own code runs, or written whole into the queue payload, where it goes stale. The first happens with the `SerializesModels` trait, which `Illuminate\\Foundation\\Queue\\Queueable` includes: the payload holds the model's id and the names of its loaded relations. If the row is deleted before the job runs, the job fails before its middleware, `handle()` and `failed()` are called, or is dropped silently when the job sets `$deleteWhenMissingModels` or `#[DeleteWhenMissingModels]`; an Eloquent collection loses the missing rows and the job runs with the rest. The second happens without the trait, and for a model inside an array or a plain object. A job that carries the id passes it on to the handler or the contract it calls (ORCH-048). A deleted row is then a `ModelNotFoundException` inside the job's `handle()`, where the job middleware (`FailOnException`, ORCH-046) and `failed()` can act on it.",
+          "rule": "Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a held model is either read again by the worker before the job's own code runs, or written whole into the queue payload, where it goes stale. The first happens with the `SerializesModels` trait, which `Illuminate\\Foundation\\Queue\\Queueable` includes: the payload holds the model's id and the names of its loaded relations. If the row is deleted before the job runs, the job fails before its middleware, `handle()` and `failed()` are called, or is dropped silently when the job sets `$deleteWhenMissingModels` or `#[DeleteWhenMissingModels]`; an Eloquent collection loses the missing rows and the job runs with the rest. The second happens without the trait, and for a model inside an array or a plain object. A job that carries the id passes it on to the handler or the contract it calls (ORCH-048). A deleted row is then an exception inside the job's `handle()`: a `ModelNotFoundException`, or the 403 exception of AUTH-003 when the handler looks the record up for a user. The job lists the one its handler throws in the `FailOnException` middleware (ORCH-046), and `failed()` is called.",
           "why": "a held model is either read again by the worker before the job's own code runs, or written whole into the queue payload, where it goes stale",
           "detect": {
             "paths": [

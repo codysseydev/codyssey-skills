@@ -21,7 +21,14 @@ rule.
   both ids in its query (AUTH-002), not load the record by id and compare the owner
   or the membership afterwards. When no row matches it **MUST** throw the domain
   exception that renders itself as 403 (AUTH-004), so an unknown id and another
-  user's record get the same 403.
+  user's record get the same 403. Two cases have no user id to put in the query, and
+  there the handler loads the record by its id alone with `findOrFail()`. First, no
+  signed-in user started the work: a scheduled command, for example, or the job that
+  processes a verified webhook. Second, a link that meets AUTH-002 stands in for the
+  user; its verified signature vouches for the id, or its token finds the record. A
+  request of a signed-in user **MUST NOT** reach such a handler, directly or through
+  a job, listener or console command: work that continues what a user started
+  carries that user's id and keeps both ids in the query.
 - The ownership gate **MUST** run before any state check, so a non-owner learns nothing
   about the resource's state.
 - An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never
