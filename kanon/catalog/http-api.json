@@ -149,7 +149,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.",
+          "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`, `whereUuid()`), so an id with the wrong format is a router 404 and reaches neither the controller nor the database. Without the constraint the result of a request with the id `abc` depends on the parameter type and the column: a 500 (`TypeError`) when the controller takes an `int`, a 500 (`QueryException`) on a PostgreSQL `uuid` or `bigint` column, and a 404 after a needless query on a ULID column. On a MySQL `bigint` column a string `12abc` finds row 12. `whereNumber()` checks for digits, not for size: a number above `PHP_INT_MAX` still passes it, and is a 500 when the controller takes an `int` or when a string reaches a PostgreSQL `bigint` column.",
           "detect": {
             "paths": [
               "routes/**",
@@ -371,7 +371,7 @@
           },
           "examples": {
             "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\CreateInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class CreateInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'number' => ['required', 'string'],\n            'note' => ['sometimes', 'string'],\n        ];\n    }\n\n    public function note(): ?string\n    {\n        return $this->input('note');\n    }\n}",
-            "good": "namespace App\\Billing\\CreateInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class CreateInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'number' => ['required', 'string'],\n            'note' => ['nullable', 'string'],\n        ];\n    }\n\n    public function note(): string\n    {\n        return $this->input('note') ?? '';\n    }\n}"
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\CreateInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class CreateInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'number' => ['required', 'string'],\n            'note' => ['nullable', 'string'],\n        ];\n    }\n\n    public function note(): string\n    {\n        return $this->input('note') ?? '';\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",

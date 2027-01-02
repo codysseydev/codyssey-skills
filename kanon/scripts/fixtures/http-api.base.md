@@ -24,8 +24,15 @@ This file owns what the rules accept and how input reaches the handler.
   single-segment name.
 - Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
 - Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`,
-  `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the
-  controller's typed parameter.
+  `whereUlid()`, `whereUuid()`), so an id with the wrong format is a router 404 and
+  reaches neither the controller nor the database. Without the constraint the result
+  of a request with the id `abc` depends on the parameter type and the column: a 500
+  (`TypeError`) when the controller takes an `int`, a 500 (`QueryException`) on a
+  PostgreSQL `uuid` or `bigint` column, and a 404 after a needless query on a ULID
+  column. On a MySQL `bigint` column a string `12abc` finds row 12. `whereNumber()`
+  checks for digits, not for size: a number above `PHP_INT_MAX` still passes it, and
+  is a 500 when the controller takes an `int` or when a string reaches a PostgreSQL
+  `bigint` column.
 - Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`;
   route files only apply them by name, they do not define them.
   - Duplicate of: `ORCH-037`

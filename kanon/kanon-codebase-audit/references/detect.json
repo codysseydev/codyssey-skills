@@ -327,7 +327,10 @@
       "keyword": "MUST",
       "paths": [
         "**/*Controller.php",
-        "app/Http/Controllers/**"
+        "app/Http/Controllers/**",
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/*Mail.php"
       ],
       "signals": [
         "::find($",
@@ -339,7 +342,9 @@
         "find($command->",
         "findOrFail($command->",
         "find($query->",
-        "findOrFail($query->"
+        "findOrFail($query->",
+        "signedRoute(",
+        "temporarySignedRoute("
       ]
     },
     {
@@ -2741,7 +2746,9 @@
         "UseFactory",
         "extends Factory",
         "guessFactoryNamesUsing(",
-        "guessModelNamesUsing("
+        "guessModelNamesUsing(",
+        "UseModel",
+        "protected $model"
       ]
     },
     {

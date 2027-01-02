@@ -381,7 +381,7 @@ namespace Illuminate\Foundation\Support\Providers {
 namespace App\Teams\Team {
     class Team extends \Illuminate\Database\Eloquent\Model
     {
-        public static function findByIdForMemberOrFail(int $teamId, int $userId): static {}
+        public static function findByIdForMemberOrFail(string $teamId, int $userId): static {}
     }
 }
 

@@ -37,6 +37,11 @@ not re-derive those families' per-line findings.
   - Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`,
     `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria
     listing **MAY** omit the query object.
+  - Shared handler (ORCH-022): controllers that dispatch the same command or query sit
+    in the folder of that action. Each further controller, its resource and its Form Request, when it reads request input, are named
+    after what they do (`ShowPackingSlipController`, `PackingSlipResource`) and have
+    their own named route and tests; they need no command, query or handler of their
+    own, and that these are missing is not a violation.
 - A write slice **MUST NOT** drop its command or handler because the work looks
   like infrastructure (a session, a cache); the infrastructure goes behind a
   contract the handler calls. Every action folder holding a `*Controller`
