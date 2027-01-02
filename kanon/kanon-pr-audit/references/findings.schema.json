@@ -10,7 +10,7 @@
       "properties": {
         "mode": { "enum": ["canon-first", "project-first"] },
         "mode_source": { "type": "string" },
-        "framework": { "enum": ["laravel", "symfony", "php", "nextjs", "node", "vue", "nuxt"] },
+        "framework": { "enum": ["laravel", "symfony", "php", "nextjs", "node", "nestjs", "vue", "nuxt"] },
         "runtime": { "enum": ["octane-swoole", "octane-roadrunner", "octane-frankenphp", "symfony-frankenphp-worker", "laravel-frankenphp-classic", "symfony-frankenphp-classic"] },
         "runtime_source": { "type": "string" },
         "database": { "enum": ["mysql", "postgresql"] },

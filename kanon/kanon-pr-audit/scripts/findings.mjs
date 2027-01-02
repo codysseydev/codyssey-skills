@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
-//   node findings.mjs --framework laravel|symfony|php|nextjs|node|vue|nuxt --references <dir> [--references <dir>...]
+//   node findings.mjs --framework laravel|symfony|php|nextjs|node|nestjs|vue|nuxt --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
 //     [--trial <family>,<family> --trial-references <dir> --trial-input <auditor.jsonl>]
 //     [--shown-lines <file>] --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
@@ -43,6 +43,11 @@ const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
 // The sub-bullet catalog.mjs writes under a rule that has `duplicate_of`: this rule repeats the one it names.
 const DUPLICATE_LINE = /^\s+- Duplicate of: `([A-Z]+-[0-9]{3})`\r?$/;
 
+const NODE_FAMILIES = [
+  'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
+  'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
+];
+
 // 'core' is the language-agnostic layer (kanon/core-kanon/references/core.md): the active catalog entries of scope
 // language-agnostic, rendered as a view by kanon/scripts/catalog.mjs. Every framework requires it.
 export const FRAMEWORK_FAMILIES = {
@@ -62,12 +67,9 @@ export const FRAMEWORK_FAMILIES = {
     'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
     'untrusted-content', 'cloudflare',
   ],
-  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list:
-  // the audit does not read the rules of nestjs-kanon yet (#289).
-  node: [
-    'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
-    'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
-  ],
+  // typescript-kanon, node-kanon and nestjs-kanon are prose, not catalog entries. A NestJS package is a Node package too.
+  node: NODE_FAMILIES,
+  nestjs: [...NODE_FAMILIES, 'nestjs-modules', 'nestjs-handlers', 'nestjs-http', 'nestjs-persistence', 'nestjs-testing', 'nestjs-tooling'],
   // vue and nuxt list a family once it holds an active rule. None of the vue-* and nuxt-* families does yet (their entries
   // are candidates), so both audit the shared layers only; node-packages.mjs reports the files of the families without
   // rules as not covered. A rule stage that activates its first rule adds its family to both lists (nuxt: to nuxt only).
@@ -102,7 +104,7 @@ const DATABASE_FAMILY_NAMES = new Set(Object.values(DATABASES).flatMap((d) => d.
 // The names of `small_tables` go into an auditor's prompt, so nothing but a table name, with or without its schema, passes.
 const TABLE_NAME = /^[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)?$/;
 
-// The database a run checks: the key, on a backend framework only.
+// The database a run checks: the key, on a framework of DATABASE_FRAMEWORKS only.
 const databaseOf = (overlay, framework) => (DATABASE_FRAMEWORKS.includes(framework) ? (overlay?.database ?? null) : null);
 
 // What each framework's --references folders are, for the message that names a missing family.
@@ -112,6 +114,7 @@ const REFERENCE_HINT = {
   php: 'core-kanon and php-kanon',
   nextjs: 'core-kanon, plus nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
   node: 'core-kanon, typescript-kanon and node-kanon',
+  nestjs: 'core-kanon, typescript-kanon, node-kanon and nestjs-kanon',
   vue: 'core-kanon, typescript-kanon and vue-kanon',
   nuxt: 'core-kanon, typescript-kanon, vue-kanon and nuxt-kanon',
 };
@@ -466,7 +469,7 @@ export function parseKanonYml(text) {
 export function moduleOf(file, framework = 'laravel') {
   const f = file.replace(/^\.\//, '');
   if (framework === 'nextjs') return /^src\/features\/([^/]+)\//.exec(f)?.[1] ?? null;
-  if (framework === 'node') {
+  if (framework === 'node' || framework === 'nestjs') {
     const inModule = /^(?:(.+?)\/)?src\/modules\/([^/]+)\//.exec(f);
     return inModule === null ? null : [inModule[1], inModule[2]].filter(Boolean).join('/');
   }
@@ -1135,7 +1138,7 @@ function parseArgs(argv) {
   if (args['kanon-yml-from'] !== undefined && args['kanon-yml'] === undefined) throw new Error('--kanon-yml-from needs --kanon-yml');
   args.repo = args.repo ?? '.';
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php, nextjs, node, vue or nuxt');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php, nextjs, node, nestjs, vue or nuxt');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {

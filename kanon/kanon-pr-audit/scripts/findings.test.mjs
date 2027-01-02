@@ -460,10 +460,10 @@ test('framework family sets cover the catalog families exactly', () => {
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 14);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
   assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
-  // node is left out: typescript-kanon and node-kanon are prose, not catalog families. The next test covers it.
+  // node and nestjs are left out: typescript-kanon, node-kanon and nestjs-kanon are prose, not catalog families. Their own tests cover them.
   // vue and nuxt list core and the ts-* families (prose too) and, once it holds an active rule, each vue-* or nuxt-* family:
-  // the test after the next one covers them.
-  const fromCatalog = Object.entries(FRAMEWORK_FAMILIES).filter(([framework]) => !['node', 'vue', 'nuxt'].includes(framework)).map(([, list]) => list);
+  // a test further down covers them.
+  const fromCatalog = Object.entries(FRAMEWORK_FAMILIES).filter(([framework]) => !['node', 'nestjs', 'vue', 'nuxt'].includes(framework)).map(([, list]) => list);
   const all = fromCatalog.flat();
   assert.deepEqual([...new Set(all)].sort(), [...families].sort());
   // The core layer is required by every framework: a view row of families.json, with no prefix.
@@ -483,6 +483,71 @@ test('the node families are the rule files of typescript-kanon and node-kanon, a
   // index.md of typescript-kanon shows an example entry with the id of a real rule.
   assert.match(readFileSync(path.join(ts, 'index.md'), 'utf8'), /^- `TS-001`/m);
   assert.equal(new Map(rules).get('TS-001').family, 'ts-types');
+});
+
+// ---- NestJS (#289) --------------------------------------------------------------------------
+
+const tsRefs = path.join(repoRoot, 'kanon', 'typescript-kanon', 'references');
+const nodeRefs = path.join(repoRoot, 'kanon', 'node-kanon', 'references');
+const nestRefs = path.join(repoRoot, 'kanon', 'nestjs-kanon', 'references');
+const nestFile = 'src/modules/orders/orders.module.ts';
+const nestLines = [
+  { id: 'NARCH-007', file: nestFile, line: 1, why: 'goes through a bus', fix: 'call the handler' },
+  { id: 'NESTMOD-002', file: nestFile, line: 2, why: 'exports a handler', fix: 'export the facade' },
+];
+
+const nestAudit = (t, { framework = 'nestjs', refs = [coreRefs, tsRefs, nodeRefs, nestRefs], families = 'node-architecture,nestjs-modules' } = {}) => {
+  const repo = makeRepo({ [nestFile]: fixtureText(nestFile) });
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const dir = scratch(t);
+  writeFileSync(path.join(dir, 'in.jsonl'), nestLines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+  const { value: code, messages } = quietly(() => main([
+    '--framework', framework, ...refs.flatMap((r) => ['--references', r]), '--families', families, '--base', 'b', '--head', 'HEAD', '--repo', repo,
+    '--input', path.join(dir, 'in.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
+  ]));
+  const file = path.join(dir, 'f.json');
+  const written = existsSync(file);
+  return { code, errors: messages.join('\n'), file, out: written ? JSON.parse(readFileSync(file, 'utf8')) : null, report: written ? readFileSync(path.join(dir, 'r.md'), 'utf8') : null };
+};
+
+test('the nestjs families are the node families and one for each rule file of nestjs-kanon', () => {
+  const families = readdirSync(nestRefs).filter((n) => n.endsWith('.md') && n !== 'index.md' && n !== 'guard-rows.md').map((n) => n.slice(0, -3));
+  assert.deepEqual([...FRAMEWORK_FAMILIES.nestjs].sort(), [...FRAMEWORK_FAMILIES.node, ...families].sort());
+  const rules = [...parseRules([nestRefs]).values()];
+  assert.equal(rules.length, 53);
+  // guard-rows.md is read too, and sorts first: a rule line in it would take the id from its topic file.
+  assert.deepEqual([...new Set(rules.map((r) => r.family))].sort(), families.sort());
+  assert.deepEqual(rules.filter((r) => r.keyword === null), []);
+});
+
+test('a nestjs run takes node and nestjs rules, each with the severity of its keyword', (t) => {
+  const { code, errors, file, out, report } = nestAudit(t);
+  assert.equal(code, 0, errors);
+  assert.equal(out.run.framework, 'nestjs');
+  assert.deepEqual(validateFindingsFile(file), []);
+  assert.deepEqual(out.findings.map((f) => [f.id, f.family, f.severity, f.module]).sort(), [
+    ['NARCH-007', 'node-architecture', 'med', 'orders'],
+    ['NESTMOD-002', 'nestjs-modules', 'high', 'orders'],
+  ]);
+  assert.deepEqual(out.dropped, []);
+  for (const id of ['NARCH-007', 'NESTMOD-002']) assert.ok(report.includes(id), id);
+});
+
+test('a node run drops a nestjs id', (t) => {
+  const dropsWith = (refs) => {
+    const { code, errors, out } = nestAudit(t, { framework: 'node', refs, families: 'node-architecture' });
+    assert.equal(code, 0, errors);
+    assert.deepEqual(out.findings.map((f) => f.id), ['NARCH-007']);
+    return out.dropped.map((d) => [d.id, d.reason]);
+  };
+  assert.deepEqual(dropsWith([coreRefs, tsRefs, nodeRefs]), [['NESTMOD-002', 'ID is in no reference']]);
+  assert.deepEqual(dropsWith([coreRefs, tsRefs, nodeRefs, nestRefs]), [['NESTMOD-002', 'family nestjs-modules is not part of a node audit']]);
+});
+
+test('framework nestjs without nestjs-kanon stops and names the packs to pass', (t) => {
+  const { code, errors } = nestAudit(t, { refs: [coreRefs, tsRefs, nodeRefs] });
+  assert.equal(code, 2);
+  assert.match(errors, /hold no rules for nestjs-modules, nestjs-handlers, nestjs-http, nestjs-persistence, nestjs-testing, nestjs-tooling: pass every folder a nestjs audit needs \(core-kanon, typescript-kanon, node-kanon and nestjs-kanon\)/);
 });
 
 test('kanon.yml subset: the overlay.md example parses', () => {
@@ -1051,7 +1116,7 @@ test('L2 and L3: flag values and repeated flags are checked, an inherited framew
   args[args.indexOf('--framework') + 1] = 'constructor';
   const inherited = quietly(() => cli(args));
   assert.equal(inherited.value, 2);
-  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php, nextjs, node, vue or nuxt')));
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php, nextjs, node, nestjs, vue or nuxt')));
   assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
 });
 
@@ -1367,6 +1432,12 @@ test('moduleOf: node gives the module of src/modules/<name>/..., with the packag
   assert.equal(moduleOf('./apps/api/src/modules/orders/index.ts', 'node'), 'apps/api/orders');
   assert.equal(moduleOf('apps/worker/src/modules/orders/index.ts', 'node'), 'apps/worker/orders');
   for (const file of ['src/main.ts', 'src/shared/clock.ts', 'src/modules/index.ts', 'package.json', 'modules/orders/a.ts']) assert.equal(moduleOf(file, 'node'), null, file);
+});
+
+test('moduleOf: nestjs has the module layout of node', () => {
+  assert.equal(moduleOf('src/modules/orders/orders.module.ts', 'nestjs'), 'orders');
+  assert.equal(moduleOf('./apps/api/src/modules/orders/index.ts', 'nestjs'), 'apps/api/orders');
+  for (const file of ['src/main.ts', 'src/app.module.ts', 'src/modules/index.ts']) assert.equal(moduleOf(file, 'nestjs'), null, file);
 });
 
 test('nextjs: canon-first reports a change-overlay rule as a finding, project-first as a suggestion', () => {
@@ -2706,6 +2777,7 @@ const frameworkRefs = {
   php: [coreRefs, phpRefs],
   node: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/node-kanon/references')],
   nextjs: [coreRefs, ...nextRefDirs],
+  nestjs: [coreRefs, tsRefs, nodeRefs, nestRefs],
   vue: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/vue-kanon/references')],
   nuxt: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/vue-kanon/references'), path.join(repoRoot, 'kanon/nuxt-kanon/references')],
 };
@@ -2720,8 +2792,8 @@ test('database: laravel, symfony, php and node each accept the engine family', (
   }
 });
 
-test('database: nextjs, vue and nuxt parse the key and otherwise ignore it', (t) => {
-  for (const framework of ['nextjs', 'vue', 'nuxt']) {
+test('database: nextjs, nestjs, vue and nuxt parse the key and otherwise ignore it', (t) => {
+  for (const framework of ['nextjs', 'nestjs', 'vue', 'nuxt']) {
     const refs = [...frameworkRefs[framework], mysqlRefs];
     const without = dbAudit(t, { yml: 'mode: canon-first\n', framework, refs, input: dbInput });
     const withKey = dbAudit(t, { yml: 'mode: canon-first\ndatabase: mysql\nsmall_tables:\n  - plans\n', framework, refs, input: dbInput });
