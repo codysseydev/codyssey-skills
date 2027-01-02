@@ -314,12 +314,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "State and getters leave a store through storeToRefs.",
-          "rule": "A component or a composable reads state and getters as `store.count`, or takes them out with `storeToRefs(store)`. While setup runs, it does not destructure them from the store and does not copy them into a variable (`const total = cart.total`). Inside a `computed`, an event handler or another function that runs later, both are allowed. Actions are destructured from the store directly. **MUST**.",
+          "rule": "A component or a composable reads state and getters as `store.count`, or takes them out with `storeToRefs(store)`. While setup runs, it does not destructure them from the store and does not copy them into a variable (`const total = cart.total`). One exception: a ref that holds a draft the user edits may start as a copy, as VREACTIVE-013 says. Inside a `computed`, an event handler or another function that runs later, both are allowed. Actions are destructured from the store directly. **MUST**.",
           "why": "destructuring copies the value of that moment. After `const { count } = store` and a call of `increment()`, `count` was still 0, while the ref from `storeToRefs(store)` and `store.count` were 1 (Pinia 4.1.1). The page shows the old number, and there is no error.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks at the top level of `<script setup>` and of a composable for `const { ... } = store`, `const { ... } = use...Store()` and `const x = store.field`, and checks that every name taken out is an action. Oxlint 1.98.0 with every rule category on reported nothing for a destructured store that it did not also report for the `storeToRefs` version, and `vue-tsc` 3.4.5 accepted both.",
+              "coverage": "no deterministic check: a reviewer looks at the top level of `<script setup>` and of a composable for `const { ... } = store`, `const { ... } = use...Store()` and `const x = store.field`, and checks that every name taken out is an action. A ref that starts a draft the user edits is left out. Oxlint 1.98.0 with every rule category on reported nothing for a destructured store that it did not also report for the `storeToRefs` version, and `vue-tsc` 3.4.5 accepted both.",
               "status": "draft"
             }
           ],

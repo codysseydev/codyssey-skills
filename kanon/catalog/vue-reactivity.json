@@ -3,8 +3,7 @@
   "title": "Vue reactivity",
   "paths": [
     "**/*.vue",
-    "**/composables/**",
-    "**/use*.ts"
+    "**/*.ts"
   ],
   "render_notes": true,
   "intro": [
@@ -23,7 +22,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "State is a ref.",
-          "rule": "State is created with `ref()`, in a Pinia store too, where VSTATE-003 names the allowed forms. `reactive` and `shallowRef` are used only with a stated reason: a disable comment in the form of TSTOOL-002, above the import, or above the name when the import runs over several lines. In an app that auto-imports the Vue functions the comment stands above the call. The reason says what the object is and why a `ref` does not fit it, for example a list of thousands of rows that is only replaced as a whole. **MUST**.",
+          "rule": "State is created with `ref()`, in a Pinia store too: VSTATE-003 permits the three forms there, and a missing reason is a finding under this rule. `reactive` and `shallowRef` are used only with a stated reason: a disable comment in the form of TSTOOL-002, above the import, or above the name when the import runs over several lines. In an app that auto-imports the Vue functions the comment stands above the call. The reason says what the object is and why a `ref` does not fit it, for example a list of thousands of rows that is only replaced as a whole. **MUST**.",
           "why": "a `ref` holds any value, can be replaced as a whole, and shows with `.value` where the script reads state. A `reactive` object cannot hold a number or a string, and it loses its link when its variable gets a new object. A `shallowRef` does not see a change inside its value: after `rows.value.push(row)` the page still shows the old list.",
           "checks": [
             {
@@ -296,7 +295,7 @@
           "scope": "vue",
           "keyword": "MUST NOT",
           "title": "A computed getter only calculates.",
-          "rule": "The getter of a `computed` does not assign to other state, does not sort or reverse a source in place (copy first, TSDESIGN-002), and starts no request, no timer, no DOM change and no `await`. Reading a value that is not reactive is VREACTIVE-014, and a getter of a store is VSTATE-010. **MUST NOT**.",
+          "rule": "The getter of a `computed` does not assign to other state, does not sort or reverse a source in place (it copies the list first), and starts no request, no timer, no DOM change and no `await`. Reading a value that is not reactive is VREACTIVE-014, and a getter of a store is VSTATE-010. A sort in place in any other getter is a finding under this rule, in `.vue` and `.ts` files, and not under TSDESIGN-002 or VDESIGN-006. **MUST NOT**.",
           "why": "Vue decides when a getter runs: on the first read, and again on a read after a source changed. An effect inside it runs at moments that nobody chose. `prices.value.sort()` also reorders the list that the rest of the page shows, and an `async` getter gives the page a promise instead of a value.",
           "checks": [
             {
@@ -326,7 +325,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Every path of a getter returns a value.",
-          "rule": "Every path through the getter of a `computed` returns a value. A `switch` over a union ends in the `never` check of TS-012, and that branch throws or returns. **MUST**.",
+          "rule": "Every path through the getter of a `computed` returns a value. A `switch` over a union ends in a `never` check, in the form that TS-012 shows, and that branch throws or returns. In a getter a missing one is a finding under this rule. **MUST**.",
           "why": "a path without a `return` gives `undefined`, and the page then shows an empty place and no error. For example a label that is built only for `count > 0` is missing when the cart is empty.",
           "checks": [
             {
@@ -388,12 +387,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A derived value is a computed.",
-          "rule": "A value that follows from other state is a `computed`, not a second ref that a watcher fills. The ref stays for a draft that the user edits and that starts as a copy of a prop or a ref (VSTATE-013 says when a store value may be copied), for a value that arrives later from async work or from a timer (a debounced search text), for a value that needs its own earlier value (a history or a running total), and for a value measured from the DOM. A watcher that resets other state, such as the page number when the search text changes, does not derive a value. **MUST**.",
-          "why": "with a second ref there are two values that can differ. `total` is wrong until the watcher has run, and it stays wrong when somebody adds a third input and forgets the list of sources. A `computed` has no such list. A getter does receive its own earlier result, but it does not run for a change that nobody reads: when a value went from 0 to 1, 2 and 3, each in its own tick, a history kept in a `computed` held only 0 and 3, and one filled by a watcher held all four (Vue 3.5.48).",
+          "rule": "A value that follows from other state is a `computed`, not a second ref that a watcher fills. The ref stays for a draft that the user edits and that starts as a copy of a prop, a ref or a store value, for a value that arrives later from async work or from a timer (a debounced search text), for a value that needs its own earlier value (a history or a running total), and for a value measured from the DOM. The draft of an object or a list starts from a copy of it, as in `ref({ ...address })`, and an object inside it that the user edits is copied too. A watcher that resets other state, such as the page number when the search text changes, does not derive a value. **MUST**.",
+          "why": "with a second ref there are two values that can differ. `total` is wrong until the watcher has run, and it stays wrong when somebody adds a third input and forgets the list of sources. A `computed` has no such list. A getter does receive its own earlier result, but it does not run for a change that nobody reads: when a value went from 0 to 1, 2 and 3, each in its own tick, a history kept in a `computed` held only 0 and 3, and one filled by a watcher held all four (Vue 3.5.48). A draft needs the copy because `ref(profile.address)` holds the same object when `profile` is reactive, as the state of a store is: an edit of the draft changed `profile` at once. `{ ...profile.address }` copies one level only, so an edit of `draft.value.geo.lat` still changed the original (Vue 3.5.48).",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for a watcher whose callback only assigns to a ref what it calculates from its sources, and leaves out the values for which the rule keeps the ref, and a reset. No tool reports it.",
+              "coverage": "no deterministic check: a reviewer looks for a watcher whose callback only assigns to a ref what it calculates from its sources, and leaves out the values for which the rule keeps the ref, and a reset. For a draft of an object or a list the reviewer checks that it starts from a copy, down to the level that the user edits. No tool reports it.",
               "status": "draft"
             }
           ],
@@ -415,7 +414,7 @@
           "scope": "vue",
           "keyword": "MUST NOT",
           "title": "A computed does not depend on a value that Vue cannot follow.",
-          "rule": "A `computed` does not depend on a value that changes and is not reactive, such as `Date.now()` or an entry of `localStorage`. Such a value is kept in a ref that a timer or an event listener updates. TSDESIGN-007, with its Vue form in VDESIGN-006, says how the clock comes in. **MUST NOT**.",
+          "rule": "A `computed` does not depend on a value that changes and is not reactive, such as `Date.now()` or an entry of `localStorage`. Such a value is kept in a ref that a timer or an event listener updates. A getter that reads the clock is a finding under this rule. VDESIGN-006, the Vue form of TSDESIGN-007, says how the clock comes in. **MUST NOT**.",
           "why": "Vue keeps the result of a `computed` until a reactive source changes, and nothing tells Vue that the time moved on. `computed(() => Date.now() > dueAt.value)` still says \"on time\" an hour after the deadline.",
           "checks": [
             {
@@ -714,12 +713,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A composable is called synchronously during setup.",
-          "rule": "A composable is called while `<script setup>` runs or in another composable, and in some cases in a lifecycle hook such as `onMounted`. It is not called in an event handler, in another callback or after an `await`. Only at the top level of `<script setup>` is a call after an `await` fine. Outside this rule are the setup function of a Pinia store, a Nuxt plugin or route middleware, a function run by an `effectScope` that the code stops, and a test (VTEST-018). VSTATE-011 and VSTATE-015 say where a store function such as `useCartStore()` is called. **MUST**.",
-          "why": "the hooks and watchers of a composable attach to the component that is being set up. In a click handler there is none, so a hook such as `onMounted` does not run, and each click adds a watcher that nothing stops. Inside `onMounted` the component is known, but a second `onMounted` registered there comes too late: it never ran, and Vue printed no warning (Vue 3.5.48).",
+          "rule": "A composable is called while `<script setup>` runs or in another composable. It is not called in an event handler, in another callback or after an `await`. There are two exceptions. At the top level of `<script setup>` a call after an `await` is fine. In `onMounted`, before its first `await`, a composable may be called when it registers no `onBeforeMount` and no `onMounted` of its own. Outside this rule are the setup function of a Pinia store, a Nuxt plugin or route middleware, a function run by an `effectScope` that the code stops, and a test (VTEST-018). VSTATE-011 and VSTATE-015 say where a store function such as `useCartStore()` is called. **MUST**.",
+          "why": "the hooks and watchers of a composable attach to the component that is being set up. In a click handler there is none, so a hook such as `onMounted` does not run, and each click adds a watcher that nothing stops. Inside `onMounted` the component is known until the first `await`: a watcher and an `onUnmounted` of a composable worked there, and the watcher stopped with the component. A second `onMounted` registered there comes too late: it never ran, and Vue printed no warning. In `onUpdated` every update added one more watcher (Vue 3.5.48).",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for a call of a `use` function inside another function that is not a composable and not one of the places outside this rule, and below an `await` in an async composable. No tool reports it. Vue warns at run time when such a call registers a hook, and says nothing about a watcher.",
+              "coverage": "no deterministic check: a reviewer looks for a call of a `use` function inside another function that is not a composable and not one of the places that the rule allows, for a mount hook in a composable that is called in `onMounted`, and for a call below an `await` in an async composable. No tool reports it. Vue warns at run time when such a call registers a hook, and says nothing about a watcher.",
               "status": "draft"
             }
           ],
@@ -821,7 +820,7 @@
           "keyword": "SHOULD",
           "title": "A composable is in a .ts file.",
           "rule": "A composable is written in a `.ts` file and not in a `.vue` file. VTOOL-008 gives the reason for async work. **SHOULD**.",
-          "why": "a second component and a test can import it from there. `useCounter` inside `<script setup>` belongs to that one component, and a test has to mount the component to reach it (TSTEST-003).",
+          "why": "a second component and a test can import it from there. `useCounter` inside `<script setup>` belongs to that one component, and a test has to mount the component to reach it (VTEST-015, the Vue form of TSTEST-003).",
           "checks": [
             {
               "tool": "review",
@@ -906,9 +905,9 @@
           "family": "vue-reactivity",
           "scope": "vue",
           "keyword": "MUST",
-          "title": "The DOM is read from onMounted onward.",
-          "rule": "Code reads the DOM and template refs in `onMounted` or later, not in the body of setup. A watcher or an effect created in setup may read a template ref when it handles `null`. Where a `v-if` can remove the element, the code checks the template ref for `null`. **MUST**.",
-          "why": "the elements do not exist while setup runs, so the template ref is still `null` and `field.value.focus()` throws. When the server renders the page, there is no `document` at all.",
+          "title": "The DOM is read from onMounted onward, and after an update.",
+          "rule": "Code reads the DOM and template refs in `onMounted` or later, not in the body of setup. A watcher or an effect created in setup may read a template ref when it handles `null`. Where a `v-if` can remove the element, the code checks the template ref for `null`. After a change of state, code that needs the updated DOM waits for `nextTick` before it reads (VREACTIVE-033 gives the form). For a watcher, see VREACTIVE-021. **MUST**.",
+          "why": "the elements do not exist while setup runs, so the template ref is still `null` and `field.value.focus()` throws. When the server renders the page, there is no `document` at all. After a change Vue updates the DOM in the next tick, so code that reads at once meets the old page: in `editing.value = true; field.value?.focus()` the field that a `v-if` just switched on is not there yet, and nothing gets the focus. `nextTick()` without `await` does not wait either (Vue 3.5.48).",
           "checks": [
             {
               "tool": "vue-tsc",
@@ -917,7 +916,7 @@
             },
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for a template ref and for `document` in the body of setup, outside every watcher, effect and function.",
+              "coverage": "no deterministic check: a reviewer looks for a template ref and for `document` in the body of setup, outside every watcher, effect and function, and for a function that changes state and then reads the DOM with no wait between them. The Oxlint check of VREACTIVE-033 reports a `nextTick()` without `await` in a `.vue` file.",
               "status": "draft"
             }
           ],
@@ -927,7 +926,8 @@
           },
           "sources": [
             "Vue guide, Template Refs, section Accessing the Refs https://vuejs.org/guide/essentials/template-refs.html#accessing-the-refs",
-            "Vue guide, Server-Side Rendering, section Access to Platform-Specific APIs https://vuejs.org/guide/scaling-up/ssr.html#access-to-platform-specific-apis"
+            "Vue guide, Server-Side Rendering, section Access to Platform-Specific APIs https://vuejs.org/guide/scaling-up/ssr.html#access-to-platform-specific-apis",
+            "Vue API, Global API General, section nextTick() https://vuejs.org/api/general.html#nexttick"
           ],
           "from": "new",
           "status": "candidate"
@@ -936,14 +936,14 @@
           "id": "VREACTIVE-033",
           "family": "vue-reactivity",
           "scope": "vue",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "nextTick is awaited, without a callback.",
-          "rule": "Code that needs the updated DOM writes `await nextTick()` and reads the DOM in the lines below. `nextTick` gets no callback. **MUST**.",
-          "why": "the docs allow a callback as well as an `await`, and both work. Using only one form is this pack's choice: the code then reads from top to bottom. Only a missing wait breaks code: in `nextTick(); field.value?.focus()` the field that a `v-if` just switched on is not there yet.",
+          "rule": "Code that waits for the updated DOM writes `await nextTick()` and reads the DOM in the lines below. `nextTick` gets no callback. VREACTIVE-032 says when code has to wait. **SHOULD**.",
+          "why": "the docs allow a callback as well as an `await`, and both work. Using only one form is this pack's choice: the code then reads from top to bottom, and a second change that needs a wait does not nest a callback in a callback.",
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "`vue/next-tick-style` with the option `promise` reports `nextTick()` without `await`, `nextTick(callback)` and `await nextTick(callback)`, in `<script setup>` too. It also reports `return nextTick()` and `const done = nextTick()`, and stays silent on `nextTick().then(...)`. It is silent in a `.ts` file and where `nextTick` is auto-imported. `vue/valid-next-tick` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not a check here. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
+              "coverage": "`vue/next-tick-style` with the option `promise` reports `nextTick()` without `await`, `nextTick(callback)` and `await nextTick(callback)`, in `<script setup>` too. A report of a missing `await` is a finding under VREACTIVE-032, because the code does not wait. It also reports `return nextTick()` and `const done = nextTick()`, and stays silent on `nextTick().then(...)`. It is silent in a `.ts` file and where `nextTick` is auto-imported. `vue/valid-next-tick` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not a check here. It ran on planted faults and on correct code in Oxlint 1.98.0 and 1.99.0; it stays draft until the Vue stack of #400 proves it.",
               "status": "draft"
             },
             {
@@ -1052,7 +1052,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A missing provider is handled.",
-          "rule": "A component or a composable that injects a value passes a default to `inject`, throws an error that names the missing key, or handles `undefined` where it reads the value, such as `theme?.value ?? 'light'`. A bare `cart?.count.value` only hides the missing parent and does not count. The type is not silenced with `inject(key)!` (TS-007). **MUST**.",
+          "rule": "A component or a composable that injects a value passes a default to `inject`, throws an error that names the missing key, or handles `undefined` where it reads the value, such as `theme?.value ?? 'light'`. A bare `cart?.count.value` only hides the missing parent and does not count. `inject(key)!` only silences the type, and is a finding under this rule. For other values in a `.ts` file, see TS-007. **MUST**.",
           "why": "`inject` gives `undefined` when no parent provides the key. Vue prints a warning and carries on, and the page breaks later, at the first read of a field, far from the parent that is missing.",
           "checks": [
             {

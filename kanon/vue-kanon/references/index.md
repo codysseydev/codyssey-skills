@@ -198,7 +198,7 @@ One section per file. Each rule issue fills only its own table.
 | `VREACTIVE-029` | A composable is in a .ts file. | new |
 | `VREACTIVE-030` | A lifecycle hook is registered while setup runs. | new |
 | `VREACTIVE-031` | What a component starts, it stops. | new |
-| `VREACTIVE-032` | The DOM is read from onMounted onward. | new |
+| `VREACTIVE-032` | The DOM is read from onMounted onward, and after an update. | new |
 | `VREACTIVE-033` | nextTick is awaited, without a callback. | new |
 | `VREACTIVE-034` | onUpdated does not change state. | new |
 | `VREACTIVE-035` | An injection key is a typed symbol in its own file. | new |

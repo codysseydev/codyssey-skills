@@ -1,8 +1,7 @@
 ---
 paths:
   - '**/*.vue'
-  - '**/composables/**'
-  - '**/use*.ts'
+  - '**/*.ts'
 ---
 
 <!-- Generated from kanon/catalog/vue-reactivity.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

@@ -1,8 +1,7 @@
 ---
 paths:
   - '**/*.vue'
-  - '**/composables/**'
-  - '**/use*.ts'
+  - '**/*.ts'
 ---
 
 # Vue reactivity
