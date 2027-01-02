@@ -8,7 +8,7 @@ The pack's rules are written for Nuxt 4 on Nitro 2. The rules live in the catalo
 
 The rule issues (#387 and #395 to #398) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only, plus any notes of the catalog file, such as the "What is NOT a violation" list of `nuxt-page.md`. The `paths` globs and the section headings in the five catalog files are proposed; the owner has not decided on them.
 
-The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`. Only the globs of `nuxt-page.md` also match an app that keeps its pages in the project root instead of `app/`.
+The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`. Only the globs of `nuxt-page.md` also match an app that keeps its pages in the project root instead of `app/`. Only the globs of `nuxt-server.md` also match a layer in `layers/`.
 
 ## Layers
 

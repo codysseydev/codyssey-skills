@@ -5,6 +5,10 @@ paths:
   - 'app/**'
   - 'nuxt.config.*'
   - '.env.example'
+  - 'layers/*/server/**'
+  - 'layers/*/shared/**'
+  - 'layers/*/app/**'
+  - 'layers/*/nuxt.config.*'
 ---
 
 # Nuxt server

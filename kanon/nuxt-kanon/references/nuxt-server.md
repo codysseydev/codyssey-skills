@@ -5,6 +5,10 @@ paths:
   - 'app/**'
   - 'nuxt.config.*'
   - '.env.example'
+  - 'layers/*/server/**'
+  - 'layers/*/shared/**'
+  - 'layers/*/app/**'
+  - 'layers/*/nuxt.config.*'
 ---
 
 <!-- Generated from kanon/catalog/nuxt-server.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

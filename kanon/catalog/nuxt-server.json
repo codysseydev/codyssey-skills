@@ -6,7 +6,11 @@
     "shared/**",
     "app/**",
     "nuxt.config.*",
-    ".env.example"
+    ".env.example",
+    "layers/*/server/**",
+    "layers/*/shared/**",
+    "layers/*/app/**",
+    "layers/*/nuxt.config.*"
   ],
   "render_notes": true,
   "intro": [
@@ -33,7 +37,9 @@
           "detect": {
             "paths": [
               "server/api/**",
-              "server/routes/**"
+              "server/routes/**",
+              "layers/*/server/api/**",
+              "layers/*/server/routes/**"
             ]
           },
           "checks": [
@@ -57,7 +63,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A handler validates its input, calls one function and returns.",
-          "rule": "A handler does three things: it reads and validates its input (`NUXTSRV-008`), calls one function, and returns the result. HTTP work around that call is fine: an access check, a signature check, a status, a header, a redirect, or turning a known error into a status. Business code, such as a price calculation or the steps of placing an order, lives in functions outside `server/api/` and `server/routes/` (`TSDESIGN-001`). The name of its folder is not prescribed: `server/orders/` is only an example. A health check, a proxy, a stream or a handler from a library needs no function of its own. **SHOULD**.",
+          "rule": "A handler does three things: it reads and validates its input (`NUXTSRV-008`), calls one function, and returns the result. HTTP work around that call is fine: an access check, a signature check, a status, a header, a redirect, or turning a known error into a status. Business code, such as a price calculation or the steps of placing an order, lives in functions outside `server/api/` and `server/routes/` (`TSDESIGN-001`). The name of its folder is not prescribed: `server/orders/` is only an example. A health check, a proxy, a stream or a handler from a library needs no function of its own. For a missing check of the caller on a handler that purges a cache or changes data, a finding cites `NUXTPAGE-011`, not this rule. **SHOULD**.",
           "why": "code inside a handler needs an HTTP request to run, while a function with plain arguments can be called from a test or from a second route. For example, a test calls `placeOrder(input, { orders, now })` without starting a server. Nitro makes no route of a file in a folder such as `server/orders/`.",
           "tags": [
             "handler-shape"
@@ -65,7 +71,9 @@
           "detect": {
             "paths": [
               "server/api/**",
-              "server/routes/**"
+              "server/routes/**",
+              "layers/*/server/api/**",
+              "layers/*/server/routes/**"
             ]
           },
           "checks": [
@@ -95,7 +103,9 @@
           "detect": {
             "paths": [
               "server/api/**",
-              "server/routes/**"
+              "server/routes/**",
+              "layers/*/server/api/**",
+              "layers/*/server/routes/**"
             ]
           },
           "checks": [
@@ -124,7 +134,9 @@
           "detect": {
             "paths": [
               "server/api/**",
-              "server/routes/**"
+              "server/routes/**",
+              "layers/*/server/api/**",
+              "layers/*/server/routes/**"
             ]
           },
           "checks": [
@@ -153,7 +165,8 @@
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -187,13 +200,14 @@
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer reads each `createError` call and looks for the message of a caught error, such as `error.message`, for `createError(error)` and for a whole object passed as `data`. Text that the project wrote for the client is fine. The reviewer also looks for a `$fetch` to another service whose error nothing catches.",
+              "coverage": "no deterministic check: a reviewer reads each `createError` call and looks for the message of a caught error, such as `error.message`, for `createError(error)` and for a whole object passed as `data`. Text that the project wrote for the client is fine. The reviewer also looks for a `$fetch` to another service whose error nothing catches. For a caught error that is swallowed, by an empty `catch` or by one that carries on, a finding cites `PHP-056` in `core.md`. This rule covers the text that reaches the client, and a caught unexpected error that is answered with a `createError` and not logged.",
               "status": "draft"
             }
           ],
@@ -209,20 +223,23 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A cached answer does not reach another user.",
-          "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. Without `getKey`, the key is the full address plus the headers listed in `varies`, such as `cookie`. A `getKey` function replaces that whole key. Its result then holds every value that changes the answer, the user id included, as a hash: `createHash('sha256').update(JSON.stringify([userId, orderId])).digest('hex')` (from `node:crypto`). **MUST**.",
-          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, added nothing to the key next to a `getKey` that held only the order, so the second user got the answer of the first. A hash has only letters and digits, and with it each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all.",
+          "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. Without `getKey`, the key is the full address plus the headers listed in `varies`, such as `cookie`. A `getKey` function replaces that whole key. Its result then holds every value that changes the answer, the user id included, as a hash: `createHash('sha256').update(JSON.stringify([userId, orderId])).digest('hex')` (from `node:crypto`). A `swr` or `cache` route rule in `nuxt.config.ts` caches a route in the same way, so a route whose answer depends on the user has no such rule, or the rule lists the header that holds the user in `varies`. **MUST**.",
+          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, added nothing to the key next to a `getKey` that held only the order, so the second user got the answer of the first. A hash has only letters and digits, and with it each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all. The route rules `{ swr: 60 }` and `{ cache: { maxAge: 60 } }` leaked in the same way: the second user got the answer of the first. With `varies: ['cookie']` in the `cache` rule, each user got their own.",
           "tags": [
             "handler-shape"
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "nuxt.config.*",
+              "layers/*/server/**",
+              "layers/*/nuxt.config.*"
             ]
           },
           "checks": [
             {
               "tool": "unit test",
-              "coverage": "a test of each cached route sends the same request as two users and expects each to get their own answer. Where `getKey` uses a parameter, a second case uses two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler`.",
+              "coverage": "a test of each cached route sends the same request as two users and expects each to get their own answer. Where `getKey` uses a parameter, a second case uses two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler` and each new `swr` or `cache` route rule.",
               "status": "draft"
             }
           ],
@@ -245,14 +262,15 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Input is read with the validated helpers.",
-          "rule": "A handler reads the body with `readValidatedBody`, the query with `getValidatedQuery` and the route parameters with `getValidatedRouterParams`. Each of them runs a validator on the input and answers 400 when the validator refuses it (`NUXTSRV-009`). `readBody`, `getQuery`, `getRouterParam` and `getRouterParams` are not used for data the code acts on, and a type argument, as in `readBody<Order>(event)`, checks nothing. Two kinds of input are read with their own function and then parsed: a raw body (`readRawBody`), which the signature check of a webhook needs, and a file upload (`readMultipartFormData`). A handler that passes the request on unread is exempt, such as a proxy or the route of an auth library. Code behind the handler does not check the data again (`TSDESIGN-003`). **MUST**.",
+          "rule": "A handler reads the body with `readValidatedBody`, the query with `getValidatedQuery` and the route parameters with `getValidatedRouterParams`. Each of them runs a validator on the input and answers 400 when the validator refuses it (`NUXTSRV-009`). `readBody`, `getQuery`, `getRouterParam` and `getRouterParams` are not used for data the code acts on, and a type argument, as in `readBody<Order>(event)`, checks nothing. Two kinds of input are read with their own function and then parsed: a raw body (`readRawBody`), which the signature check of a webhook needs, and a file upload (`readMultipartFormData`). A handler that passes the request on unread is exempt, such as a proxy or the route of an auth library. Code behind the handler does not check the data again (`TSDESIGN-003`). For a missing signature check on a handler that purges a cache or changes data, a finding cites `NUXTPAGE-011`, not this rule. **MUST**.",
           "why": "a type argument is gone when the code runs, so nothing compares it with the input. Tried on Nuxt 4.7.1: `readBody<User>(event)`, where `User` has a numeric `id`, let through the text `not-a-number` and an extra field `admin`, and an empty body or a body of `null` crashed the handler with a 500. The typecheck reported nothing. `readValidatedBody` answered 400 to an empty body, to `null` and to a value of the wrong type. A number in a route parameter needs more than `z.coerce.number()` of Zod, which accepted `1.5`, and `%20` (a space) as 0; `.int().positive()` refused `1.5`.",
           "tags": [
             "validation"
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -281,7 +299,8 @@
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -314,7 +333,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "No process.env in server and app code.",
-          "rule": "Code in `server/` and `app/` does not read `process.env`, the environment variables of the Node process. A handler reads configuration with `useRuntimeConfig(event)`. A Nitro plugin and a task, which Nitro runs outside a request, have no event and use `useRuntimeConfig()`, and so does the Vue app. `TSDESIGN-007` allows one module that reads the environment, and here that module is `useRuntimeConfig`. A check for development uses `import.meta.dev`, not `process.env.NODE_ENV`. Tests are exempt, because a test may set a variable and restore it (`TSTEST-005`). **MUST NOT**.",
+          "rule": "Code in `server/` and `app/` does not read `process.env`, the environment variables of the Node process. A handler reads configuration with `useRuntimeConfig(event)`. A Nitro plugin and a task, which Nitro runs outside a request, have no event and use `useRuntimeConfig()`, and so does the Vue app. `TSDESIGN-007` allows one module that reads the environment, and here that module is `useRuntimeConfig`. A check for development uses `import.meta.dev`, not `process.env.NODE_ENV`. Tests are exempt, because a test may set a variable and restore it (`TSTEST-005`). A finding cites this rule, not `TSDESIGN-007`. **MUST NOT**.",
           "why": "the browser has no environment variables, so one line in a component gives two values. Tried on Nuxt 4.7.1: `process.env.APP_PROBE` had its value while the server rendered the page and was `undefined` in the browser. In `server/`, a read of `process.env` bypasses the keys that `NUXTSRV-011` declares in one place.",
           "tags": [
             "runtime-config"
@@ -322,7 +341,9 @@
           "detect": {
             "paths": [
               "server/**",
-              "app/**"
+              "app/**",
+              "layers/*/server/**",
+              "layers/*/app/**"
             ]
           },
           "checks": [
@@ -348,7 +369,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A private or environment-specific setting is a declared runtimeConfig key.",
-          "rule": "A setting that is private, or that differs between environments, is a key declared under `runtimeConfig` in `nuxt.config.ts`. Its environment variable has the name that Nuxt derives from the key: `NUXT_`, then the path to the key in capitals, with `_` between the words. `runtimeConfig.payment.secretKey` is filled by `NUXT_PAYMENT_SECRET_KEY`, and `runtimeConfig.public.siteUrl` by `NUXT_PUBLIC_SITE_URL`. A key that Nuxt, a module or a layer declares, such as the one that `NUXT_APP_SECRET` fills, needs no second declaration. The name of the variable goes in `.env.example` (`TYPES-037` in `core.md`). In production the variable is set in the environment of the server, because the built server does not read `.env`. A fixed value that anyone may see may stay in `app.config.ts`. **MUST**.",
+          "rule": "A setting that is private, or that differs between environments, is a key declared under `runtimeConfig` in `nuxt.config.ts`. Its environment variable has the name that Nuxt derives from the key: `NUXT_`, then the path to the key in capitals, with `_` between the words. `runtimeConfig.payment.secretKey` is filled by `NUXT_PAYMENT_SECRET_KEY`, and `runtimeConfig.public.siteUrl` by `NUXT_PUBLIC_SITE_URL`. A key that Nuxt, a module or a layer declares, such as the one that `NUXT_APP_SECRET` fills, needs no second declaration. The name of the variable goes in `.env.example`; for a name that is missing there, a finding cites `TYPES-037` in `core.md`. In production the variable is set in the environment of the server, because the built server does not read `.env`. A fixed value that anyone may see may stay in `app.config.ts`. **MUST**.",
           "why": "Nuxt fills only the keys that exist. Tried on Nuxt 4.7.1: the value of `NUXT_NOT_DECLARED`, a variable with no declared key, was not in the config, and a variable that stood only in `.env` was empty in the built server. The Nuxt docs add that a value of digits only, such as `123456`, becomes a number unless the value itself contains double quotes, as in `NUXT_PAYMENT_PIN='\"123456\"'`.",
           "tags": [
             "runtime-config"
@@ -357,7 +378,11 @@
             "paths": [
               "nuxt.config.*",
               ".env.example",
-              "server/**"
+              "server/**",
+              "app/app.config.*",
+              "layers/*/nuxt.config.*",
+              "layers/*/server/**",
+              "layers/*/app/app.config.*"
             ]
           },
           "checks": [
@@ -386,7 +411,8 @@
           ],
           "detect": {
             "paths": [
-              "nuxt.config.*"
+              "nuxt.config.*",
+              "layers/*/nuxt.config.*"
             ]
           },
           "checks": [
@@ -409,7 +435,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "No secret in runtimeConfig.public or app.config.",
-          "rule": "A secret, such as a password, a private API key or a signing key, is not under `runtimeConfig.public` and not in `app.config.ts`. It is a key directly under `runtimeConfig`, outside `public`, which only the server can read. **MUST NOT**.",
+          "rule": "A secret, such as a password, a private API key or a signing key, is not under `runtimeConfig.public` and not in `app.config.ts`. It is a key directly under `runtimeConfig`, outside `public`, which only the server can read. A finding cites this rule also when the secret belongs to a handler that `NUXTPAGE-011` covers. **MUST NOT**.",
           "why": "both places are sent to every visitor. Tried on Nuxt 4.7.1: a value under `runtimeConfig.public` was in the HTML of the page, and a value in `app.config.ts` was in a JavaScript file that the browser loads.",
           "tags": [
             "runtime-config"
@@ -417,7 +443,9 @@
           "detect": {
             "paths": [
               "nuxt.config.*",
-              "app/app.config.*"
+              "app/app.config.*",
+              "layers/*/nuxt.config.*",
+              "layers/*/app/app.config.*"
             ]
           },
           "checks": [
@@ -446,14 +474,15 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Only a repository touches the database or a store.",
-          "rule": "A repository is a module that holds the reads and writes of one kind of data, such as orders. Only a repository calls the database, `useStorage`, `useDatabase` or another store. A handler calls a function, and that function calls the repository; a handler or a middleware builds no query. The rule prescribes no database and no library. Exempt are a Nitro plugin that mounts a storage driver or opens the connection at start (`NUXTSRV-023`), and a task that migrates or seeds the database. Also exempt are a health check that only tests the connection, and reading the bundled files of `server/assets/` with `useStorage('assets:server')`. **MUST**.",
+          "rule": "A repository is a module that holds the reads and writes of one kind of data, such as orders. Only a repository calls the database, `useStorage`, `useDatabase` or another store. A handler calls a function, and that function calls the repository; a handler or a middleware builds no query. The rule prescribes no database and no library. Exempt are a Nitro plugin that mounts a storage driver or opens the connection at start (`NUXTSRV-023`), and a task that migrates or seeds the database. Also exempt are a health check that only tests the connection, and reading the bundled files of `server/assets/` with `useStorage('assets:server')`. For a query in a handler, a finding cites this rule only, not `NUXTSRV-002`. **MUST**.",
           "why": "a query in a handler is copied by the next route that needs the same data, and the copies drift. For example, when orders get an `archived` flag, one function `findOpenOrders` in the repository changes instead of a filter in every route.",
           "tags": [
             "repository"
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -491,7 +520,8 @@
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -518,14 +548,15 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A function receives its dependencies as arguments.",
-          "rule": "A function that holds business rules receives what it depends on as arguments, such as a repository, the configuration or the current time (`TSDESIGN-007`). The code that calls it, such as a handler, passes them in: `placeOrder(input, { orders, now })`. **SHOULD**.",
+          "rule": "A function that holds business rules receives what it depends on as arguments, such as a repository, the configuration or the current time (`TSDESIGN-007`). The code that calls it, such as a handler, passes them in: `placeOrder(input, { orders, now })`. A finding in `server/` cites this rule, not `TSDESIGN-007`. **SHOULD**.",
           "why": "a function that fetches its own dependencies can be tested only by replacing modules. With `placeOrder(input, { orders, now })`, a test passes a repository that keeps its data in memory and a fixed time.",
           "tags": [
             "imports"
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -553,7 +584,8 @@
           ],
           "detect": {
             "paths": [
-              "server/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -590,7 +622,9 @@
           "detect": {
             "paths": [
               "app/**",
-              "server/**"
+              "server/**",
+              "layers/*/app/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
@@ -623,7 +657,8 @@
           ],
           "detect": {
             "paths": [
-              "shared/**"
+              "shared/**",
+              "layers/*/shared/**"
             ]
           },
           "checks": [
@@ -649,7 +684,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "What both sides use is declared once in shared.",
-          "rule": "A type that the app and the server both use, such as the answer of a route, is declared once in `shared/types/` (`TS-004`), and a function that both use is declared once in `shared/`. Both sides import it with the alias `#shared/`, as in `import type { Order } from '#shared/types/order'`. Nuxt auto-imports only the top level of `shared/types/` and `shared/utils/`, and a deeper file needs `#shared/` in any case. Project code is imported with an `import` line anyway (`NUXTSRV-015`). **SHOULD**.",
+          "rule": "A type that the app and the server both use, such as the answer of a route, is declared once in `shared/types/` (`TS-004`), and a function that both use is declared once in `shared/`. Both sides import it with the alias `#shared/`, as in `import type { Order } from '#shared/types/order'`. Nuxt auto-imports only the top level of `shared/types/` and `shared/utils/`, and a deeper file needs `#shared/` in any case. Project code is imported with an `import` line anyway (`NUXTSRV-015`). For a type that each side declares for itself, a finding cites this rule, not `TS-004`, in a `.vue` file too. **SHOULD**.",
           "why": "two copies of a type drift apart and no tool compares them. For example, the server renames `total` to `totalCents`, and the copy in the app still says `total`. With one type, the typecheck reports every place that reads the old name. Tried on Nuxt 4.7.1: an import from `#shared/foo/bar` worked in a page and in a route, and the same name without the import was not found.",
           "tags": [
             "shared-boundary"
@@ -658,7 +693,10 @@
             "paths": [
               "shared/**",
               "server/**",
-              "app/**"
+              "app/**",
+              "layers/*/shared/**",
+              "layers/*/server/**",
+              "layers/*/app/**"
             ]
           },
           "checks": [
@@ -686,14 +724,21 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Server middleware holds only work that every request needs.",
-          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging, and no business logic. One exception is a CORS answer for the API, which lets pages of another origin call it, because a file such as `users.get.ts` does not answer `OPTIONS`. Work that only some routes need is a function that the handlers of those routes call. A route that needs access control checks it in its handler, because some requests skip the middleware. A WebSocket route checks it in the `upgrade` hook of its handler, and a `redirect` or `proxy` route rule is not used for an address that needs the check. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. **SHOULD**.",
+          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging, and no business logic. One exception is a CORS answer for the API, which lets pages of another origin call it, because a file such as `users.get.ts` does not answer `OPTIONS`. Work that only some routes need is a function that the handlers of those routes call. A route that needs access control checks it in its handler, because some requests skip the middleware. A WebSocket route checks it in the `upgrade` hook of its handler, and a `redirect` or `proxy` route rule is not used for an address that needs the check. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. For a check that sits only in middleware, a finding cites this rule. For a handler that purges a cache or changes data with no check at all, it cites `NUXTPAGE-011`. **SHOULD**.",
           "why": "work for one route slows down all the others, and a path check in middleware misses a route that is added later at another address. The Nuxt docs say that middleware does not run for the request that opens a WebSocket, or for a request that a `redirect` or `proxy` route rule handles. Tried on Nuxt 4.7.1: it ran for pages, API routes and unknown addresses, and not for the built files under `/_nuxt/`. `10.a.ts` ran before `2.b.ts`, because names are compared as text.",
           "tags": [
             "middleware-plugins"
           ],
           "detect": {
             "paths": [
-              "server/middleware/**"
+              "server/middleware/**",
+              "server/api/**",
+              "server/routes/**",
+              "nuxt.config.*",
+              "layers/*/server/middleware/**",
+              "layers/*/server/api/**",
+              "layers/*/server/routes/**",
+              "layers/*/nuxt.config.*"
             ]
           },
           "checks": [
@@ -721,7 +766,8 @@
           ],
           "detect": {
             "paths": [
-              "server/middleware/**"
+              "server/middleware/**",
+              "layers/*/server/middleware/**"
             ]
           },
           "checks": [
@@ -749,7 +795,8 @@
           ],
           "detect": {
             "paths": [
-              "server/plugins/**"
+              "server/**",
+              "layers/*/server/**"
             ]
           },
           "checks": [
