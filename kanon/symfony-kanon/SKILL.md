@@ -47,7 +47,7 @@ Each rule in the reference files starts with its ID, a stable code such as `SYM-
 | You are writing | Read |
 |---|---|
 | Any Symfony change | `php-core.md` (from the `php-kanon` skill's `references/`) |
-| Batch imports, bulk jobs | `reliability.md` (from the `php-kanon` skill's `references/`) |
+| Batch imports | `reliability.md` (from the `php-kanon` skill's `references/`) |
 | Services and their wiring | this skill's `references/symfony-di.md` |
 | Commands, queries, handlers, events | this skill's `references/symfony-messenger.md` |
 | Controllers | this skill's `references/symfony-controllers.md` |

@@ -3709,7 +3709,10 @@
         "->getOwner()->",
         "->getCustomer()->",
         "->getAuthor()->",
-        "()->getId"
+        "()->getId",
+        "->container->",
+        "::getInstance()->",
+        "::current()->"
       ]
     },
     {
@@ -3773,9 +3776,7 @@
         "->subDays(1",
         "->subDays(3",
         "->subDays(7",
-        " sleep(1",
-        " sleep(3",
-        " sleep(7"
+        " sleep("
       ]
     },
     {

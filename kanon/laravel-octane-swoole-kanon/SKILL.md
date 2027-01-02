@@ -76,7 +76,7 @@ The rules were read against these versions on 2027-01-02:
 | Anything in an app on Octane with Swoole | this skill's `references/octane-swoole.md` |
 | Any Laravel change | the files that the table in the `laravel-kanon` skill's `SKILL.md` names for it |
 | Any production PHP class | `php-core.md` (from the `php-kanon` skill's `references/`) |
-| Batch imports, bulk jobs | `reliability.md` (from the `php-kanon` skill's `references/`) |
+| Batch imports | `reliability.md` (from the `php-kanon` skill's `references/`) |
 
 The `laravel-kanon` and `php-kanon` skills sit next to this one:
 `.claude/skills/laravel-kanon/` and `.claude/skills/php-kanon/` in a project install,

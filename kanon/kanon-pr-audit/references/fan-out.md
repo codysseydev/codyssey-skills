@@ -32,7 +32,7 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Models & domain objects | `models-domain.md` | Eloquent models, observers, accessors, casts, enums, events, DTOs, value objects, specifications, exceptions, read models |
 | Performance | `performance.md` | Eloquent and query-builder queries, report and list query handlers, models declaring `$with` |
-| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk jobs, console commands that process many rows; only when the diff touches batch or bulk processing |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, also in a job, a handler or a console command; only when the diff touches a batch import |
 | Isolation | `isolation.md` | cross-module imports, foreign keys and writes, application-surface boundaries, guards |
 | HTTP & serialization | `http-api.md` | route files, middleware, statuses, `*Resource`, `*Request` field rules, webhooks |
 | Authorization | `authorization.md` | ownership gates, principal-vs-input, abilities, Form Request `authorize()` |
@@ -59,7 +59,7 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | Isolation | `symfony-isolation.md` (in `symfony-kanon`) | every changed PHP file in a module: imports, associations and table access across modules, application boundaries, `modules.php` |
 | Testing | `symfony-testing.md` (in `symfony-kanon`) | tests and test factories, plus changed behavior that shipped with no test |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
-| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, also in a job, a handler or a console command; only when the diff touches a batch import |
 
 The rows say which family a file belongs to. They do not say who reads it: the 12 `symfony-*` topic families share auditors, because each auditor pays for its start and for every file it reads. Route every changed file to its families by the table first, then count the changed files that got at least one topic family, also `composer.json`, configuration and CI workflow files:
 
@@ -86,7 +86,7 @@ A repo whose `composer.json` requires neither `laravel/framework` nor `symfony/f
 |---|---|---|
 | Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
-| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands and `bin/` scripts that process many rows; only when the diff touches batch or bulk processing |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, also in a handler, a console command or a `bin/` script; only when the diff touches a batch import |
 
 ## Next.js
 
@@ -406,7 +406,7 @@ A missing test is reported by the auditor that has `symfony-testing`. When none 
 ## Conditional families
 
 - Filament: skip unless the diff touches Filament code.
-- Reliability: skip unless the diff touches batch or bulk processing.
+- Reliability: skip unless the diff touches a batch import.
 - Database: the script decides, never you (SKILL.md, "The database axis"). One auditor takes every family of the engine that holds an active rule. Its prompt is complete: add nothing to it.
   - At most one run has this auditor: the PHP run with a root `composer.json`, else the Node run when the repo has a Node or TypeScript package, else the NestJS run. Beside a NestJS package, the auditor of the Node run also reads that package's migrations and `.sql` files. It does not read its entities, repositories, queries or database settings, and a note of the NestJS plan says so once the engine has an active rule.
   - The prompt names the tables of `small_tables` and says that every other production table is large.

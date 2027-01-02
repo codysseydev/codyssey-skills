@@ -74,7 +74,7 @@ Each rule in the reference files starts with its ID, a stable code such as `ORCH
 | Controllers, handlers, jobs, listeners, console commands, services | `references/orchestration-di.md` |
 | Models, observers, accessors, casts, value objects, enums, DTOs, events, exceptions, naming decisions | `references/models-domain.md` |
 | Queries, reports, list endpoints, eager loading | `references/performance.md` |
-| Batch imports, bulk jobs | `reliability.md`, from the `php-kanon` skill's `references/` |
+| Batch imports | `reliability.md`, from the `php-kanon` skill's `references/` |
 | Anything touching two modules or two application surfaces | `references/isolation.md` |
 | Routes, middleware, form requests, API resources, webhooks | `references/http-api.md` |
 | Auth checks, ownership, permissions, guards | `references/authorization.md` |
