@@ -124,7 +124,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Project code is imported explicitly, by its path.",
-          "rule": "A file imports every composable, util, store and type of the project, and everything from `shared/`, by the alias path of the file: `import { useCart } from '~/composables/useCart'` and `import { formatPrice } from '#shared/utils/formatPrice'`. `~` is the alias of the app folder. A file in the same folder may be imported with `./`. What a local module in `modules/` offers is project code too, as in `import { useStock } from '~~/modules/stock/runtime/app/useStock'` (`~~` is the project root). Project code is not imported from `#imports`, the alias that lists every auto-import. Files inside a layer use the paths of NUXT-016 and NUXT-017. Functions in `server/utils/` stay auto-imported in `server/` under the setting of NUXT-005, and the server rules decide on them. **MUST**.",
+          "rule": "A file imports every composable, util, store and type of the project, and everything from `shared/`, by the alias path of the file: `import { useCart } from '~/composables/useCart'` and `import { formatPrice } from '#shared/utils/formatPrice'`. `~` is the alias of the app folder. A file in the same folder may be imported with `./`. What a local module in `modules/` offers is project code too, as in `import { useStock } from '~~/modules/stock/runtime/app/useStock'` (`~~` is the project root). Project code is not imported from `#imports`, the alias that lists every auto-import. Files inside a layer use the paths of NUXT-016 and NUXT-017, also for the `shared/` folder of the layer, because `#shared/` is the one of the root project. Functions in `server/utils/` stay auto-imported in `server/` under the setting of NUXT-005, and the server rules decide on them. **MUST**.",
           "why": "an import line shows which part of the app a file depends on, and a lint rule can read it. A name with no import hides that: `useCart()` can come from the app, a layer or a module. The Nuxt docs take the other way: there, project code is auto-imported and an explicit import goes through `#imports` (row C14 of the index). Row C15 accepts auto-imports in a flat folder, which this rule does not; it agrees that one composable imports another directly.",
           "checks": [
             {
@@ -306,8 +306,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "The pages folder holds only pages.",
-          "rule": "`app/pages/` does not hold a helper, a component that only one page uses, or a test. They go to `app/utils/`, `app/components/` and `test/`. A named view (`child@sidebar.vue`, which fills a second slot of the page `child.vue`) belongs to its page and stays. **MUST NOT**.",
-          "why": "Nuxt makes a route from each page file, and a `.ts` file counts as one. In planted cases `pages/users/UserTable.vue` answered at `/users/UserTable`, and `pages/users/helpers.ts` became the route `/users/helpers`, which answers with a 500. The build passed both times. Nuxt skips `*.test.ts` and `*.spec.ts` files there, so a test does no harm, but NUXT-001 gives it a place.",
+          "rule": "`app/pages/` does not hold a helper, a component that only one page uses, or a test. They go to `app/utils/`, `app/components/` and `test/`. A named view (`child@sidebar.vue`, which fills a second slot of the page `child.vue`) belongs to its page and stays. A page file is named as its address, in lowercase kebab-case: `app/pages/order-history.vue` for `/order-history`. The forms that Nuxt reads stay as they are: `index.vue`, `[id].vue`, `[...slug].vue`, a `(group)/` folder and `child@sidebar.vue`. A parameter name inside brackets keeps the casing of a variable, as in `[userId].vue`. **MUST NOT** for what the folder holds; **SHOULD** for the name of a page file.",
+          "why": "Nuxt makes a route from each page file, and a `.ts` file counts as one. In planted cases `pages/users/UserTable.vue` answered at `/users/UserTable`, and `pages/users/helpers.ts` became the route `/users/helpers`, which answers with a 500. The build passed both times. Nuxt skips `*.test.ts` and `*.spec.ts` files there, so a test does no harm, but NUXT-001 gives it a place. The address is the file name as it is written: a planted `OrderList.vue` answered at `/OrderList`, and `/order-list` was a 404.",
           "detect": {
             "paths": [
               "app/pages/**",
@@ -318,6 +318,11 @@
             {
               "tool": "grep",
               "coverage": "`git ls-files -co --exclude-standard -- 'app/pages/*' 'layers/*/app/pages/*' | grep -vE '\\.vue$'` prints each file that is not a `.vue` file, and the same list piped to `grep -E '/pages/(.*/)?components/'` prints the files in a `components` folder. A page whose address has the segment `components` is a false alarm. It does not tell a helper component elsewhere in the folder from a page. Ran on a planted fault and on a correct tree.",
+              "status": "verified"
+            },
+            {
+              "tool": "grep",
+              "coverage": "The same list piped to `grep -E '/pages/([^[(@[:upper:]]|\\[[^]]*\\]|\\([^)]*\\))*[[:upper:]]'` prints each file with an uppercase letter in its address. It skips a parameter in brackets, a group in parentheses and the view name after `@`. It does not report an underscore or a space. Ran on planted faults, on a correct tree and on a tree with no `layers/`.",
               "status": "verified"
             },
             {
@@ -341,8 +346,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Middleware, plugin and layout folders hold only what Nuxt registers.",
-          "rule": "Route middleware is code that runs before a navigation, and a plugin is code that runs when the app starts. Each one is a file directly in `app/middleware/` or `app/plugins/`. A middleware may also be `app/middleware/<name>/index.ts`. `app/layouts/` holds only layouts. Helpers go to `app/utils/`. **MUST**.",
-          "why": "a file in a subfolder is skipped with no message: a planted `auth.global.ts` in a subfolder of `app/middleware/` never ran, so a login check placed there protects nothing. A helper directly in the folder does the opposite: `app/plugins/helpers.ts` ran as a plugin and `app/layouts/helper.ts` became a layout. For a plugin, Nuxt also reads `<name>/index.ts`, but the docs mark that form as deprecated. Layouts in a subfolder are registered: `admin/Side.vue` is the layout `admin-side`.",
+          "rule": "Route middleware is code that runs before a navigation, and a plugin is code that runs when the app starts. Each one is a file directly in `app/middleware/` or `app/plugins/`. A middleware may also be `app/middleware/<name>/index.ts`. `app/layouts/` holds only layouts. Helpers go to `app/utils/`. Layout and route middleware files are named in kebab-case, as in `app/layouts/admin-side.vue` and `app/middleware/require-login.ts`. **MUST** for what the folders hold; **SHOULD** for the file names.",
+          "why": "a file in a subfolder is skipped with no message: a planted `auth.global.ts` in a subfolder of `app/middleware/` never ran, so a login check placed there protects nothing. A helper directly in the folder does the opposite: `app/plugins/helpers.ts` ran as a plugin and `app/layouts/helper.ts` became a layout. For a plugin, Nuxt also reads `<name>/index.ts`, but the docs mark that form as deprecated. Layouts in a subfolder are registered: `admin/Side.vue` is the layout `admin-side`. Nuxt turns the names of layouts and middleware into kebab-case: `someLayout.vue` is used as `some-layout`. In a planted page the name `someLayout` was a type error (TS2820), and the page answered with a 500. With a kebab-case file the name in the code is the name of the file.",
           "detect": {
             "paths": [
               "app/middleware/**",
@@ -381,7 +386,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A page is thin.",
-          "rule": "A page reads the route parameters, sets the page meta, loads the data and puts components together. A rule or a calculation, such as the total of a cart or who may cancel an order, is a function in its own file, which the page calls (TSDESIGN-001, TSTEST-003). **SHOULD**.",
+          "rule": "A page reads the route parameters, sets the page meta, loads the data and puts components together. A rule or a calculation, such as the total of a cart or who may cancel an order, is a function in its own file, which the page calls (TSDESIGN-001, TSTEST-003). A finding in a page cites this rule, because the audit reads those two for `.ts` and `.tsx` files only. **SHOULD**.",
           "why": "a test of a page needs Nuxt around it, and a function is tested alone. A rule inside a page is also written again when a second page needs it.",
           "detect": {
             "paths": [
@@ -570,8 +575,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "Code in a layer does not use the app aliases or import from the app.",
-          "rule": "A file in `layers/<name>/` does not import through `~/`, `@/`, `~~/` or `@@/`, and it does not import from the app that uses the layer. It reaches its own files by a relative path or by its own alias, `#layers/<name>/app/...`. **MUST NOT**.",
-          "why": "in Nuxt 4.7.1 two tools read `~/` in a layer in two ways. The typecheck looks in the app at the root. The build looks in the layer first, and then in the app. With a `utils/price.ts` in both, the types come from one file and the running code from the other, and `~~/` behaved the same. The docs disagree as well: one page says the alias means the project, another says it means the layer. A layer that imports from the app cannot be used without that app.",
+          "rule": "A file in `layers/<name>/` does not import through `~/`, `@/`, `~~/`, `@@/` or `#shared/`, and it does not import from the app that uses the layer. It reaches its own files by a relative path or by its own alias, `#layers/<name>/app/...` or `#layers/<name>/shared/...`. **MUST NOT**.",
+          "why": "in Nuxt 4.7.1 two tools read `~/` in a layer in two ways. The typecheck looks in the app at the root. The build looks in the layer first, and then in the app. With a `utils/price.ts` in both, the types come from one file and the running code from the other, and `~~/` behaved the same. The docs disagree as well: one page says the alias means the project, another says it means the layer. `#shared/` is read in one way by both tools, in `app/` and in `server/` of a layer: it is the `shared/` folder of the root project. A file that exists only in the layer is not found (TS2307 and a failed build), and with a file of the same path in both, the layer gets the one of the root with no message. A layer that imports from the app cannot be used without that app.",
           "detect": {
             "paths": [
               "layers/**"
@@ -580,7 +585,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "`git grep --untracked -nE \"(from|import)[[:space:]]*\\(?[[:space:]]*['\\\"](~~?|@@?)/\" -- 'layers/*'` prints each import through one of the four aliases. It misses an alias in a template or a style block, such as `src=\"~/assets/logo.svg\"`, and a relative import that climbs into the app, which the second pattern of NUXT-016 reports. Ran on a planted fault and on a correct tree.",
+              "coverage": "`git grep --untracked -nE \"(from|import)[[:space:]]*\\(?[[:space:]]*['\\\"](~~?|@@?|#shared)/\" -- 'layers/*'` prints each import through one of the five aliases. It misses an alias in a template or a style block, such as `src=\"~/assets/logo.svg\"`, and a relative import that climbs into the app, which the second pattern of NUXT-016 reports. Ran on a planted fault and on a correct tree.",
               "status": "verified"
             },
             {
@@ -800,7 +805,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "The root tsconfig.json is not edited.",
-          "rule": "The root `tsconfig.json` keeps the content that `npm create nuxt` writes: an empty `files` list and `references` to the four generated files in `.nuxt/`. It gets no `compilerOptions`, `include` or `extends`. Options go under `typescript` in `nuxt.config.ts`, for example `typescript.tsConfig.compilerOptions`. Which options to set is the matter of the tooling rules of this pack. **MUST NOT**.",
+          "rule": "The root `tsconfig.json` keeps the content that `npm create nuxt` writes: an empty `files` list and `references` to the four generated files in `.nuxt/`. It gets no `compilerOptions`, `include` or `extends`. Options go under `typescript` in `nuxt.config.ts`, for example `typescript.tsConfig.compilerOptions`. In a Nuxt app TS-001 and TS-013 are met through `typescript` in `nuxt.config.ts` and the four generated files, not in this file. Nuxt 4.7.1 already turns `strict` on in all four, so the config does not switch it off. Which of the extra flags to set is the matter of the tooling rules of this pack. **MUST NOT**.",
           "why": "the file only points to the real ones. In planted cases `compilerOptions` was ignored: `noUnusedLocals` reported nothing. An `include` was worse: `nuxt typecheck` stopped with a message about the config and did not report a type error in a page. The same options in `nuxt.config.ts` worked. They also worked with `extends` to `.nuxt/tsconfig.json` in place of the references, but the docs call that generated file legacy and plan to remove it.",
           "detect": {
             "paths": [
