@@ -1352,12 +1352,18 @@ function run(argv, options) {
         if (wanted.framework !== args.framework) {
           throw new Error(`${from} sets runtime ${overlay.runtime}, a ${wanted.framework} runtime, but this is a ${args.framework} audit: fix the key or the audit`);
         }
-        const lacking = wanted.families.filter((f) => !have.has(f));
-        if (lacking.length > 0 && !lacking.some((f) => args.familyList.includes(f))) {
-          notes.push(`runtime ${overlay.runtime} is set in ${from}, but the rules of ${wanted.skill} are not installed: no runtime family was audited`);
-        } else if (lacking.length > 0) {
+        // As for a database below: the file says whether the skill is installed, and its rules whether one is active.
+        const lacking = wanted.families.filter((f) => !args.references.some((dir) => existsSync(path.join(dir, `${f}.md`))));
+        const empty = wanted.families.filter((f) => !lacking.includes(f) && !have.has(f));
+        const asked = (families) => families.some((f) => args.familyList.includes(f));
+        if (asked(lacking)) {
           throw new Error(`${from} sets runtime ${overlay.runtime}, but the --references folders hold no rules for ${lacking.join(', ')}: pass the references folder of ${wanted.skill}`);
         }
+        if (asked(empty)) {
+          throw new Error(`${from} sets runtime ${overlay.runtime}, but ${empty.join(', ')} holds no active rule yet: leave it out of --families`);
+        }
+        if (lacking.length > 0) notes.push(`runtime ${overlay.runtime} is set in ${from}, but the rules of ${wanted.skill} are not installed: no runtime family was audited`);
+        if (empty.length > 0) notes.push(`runtime ${overlay.runtime} is set in ${from}, but ${wanted.skill} holds no active rule yet: no runtime rule was checked`);
         runtimeSource = from;
       }
       if (database !== null) {

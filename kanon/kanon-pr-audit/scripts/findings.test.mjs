@@ -2024,6 +2024,10 @@ test('the line reader fetches a cited file that a partial clone does not have', 
 const swooleRefs = mkdtempSync(path.join(tmpdir(), 'kanon-swoole-refs-'));
 writeFileSync(path.join(swooleRefs, 'octane-swoole.md'), '# Octane on Swoole\n\n- `OSW-001` **MUST** reset state a request leaves in a static property.\n');
 after(() => rmSync(swooleRefs, { recursive: true, force: true }));
+// The same folder while every rule is a candidate: the generated file has headings and no rule line.
+const emptySwooleRefs = mkdtempSync(path.join(tmpdir(), 'kanon-swoole-empty-'));
+writeFileSync(path.join(emptySwooleRefs, 'octane-swoole.md'), '# Octane on Swoole\n\n## Request code\n');
+after(() => rmSync(emptySwooleRefs, { recursive: true, force: true }));
 const swooleRules = parseRules([coreRefs, phpRefs, laravelRefs, swooleRefs]);
 const swooleLine = [{ id: 'OSW-001', file: 'app/A.php', line: 3, why: 'w', fix: 'f' }];
 const audit = (t, { yml, framework = 'laravel', families = 'octane-swoole', refs = [coreRefs, phpRefs, laravelRefs, swooleRefs], input = `${JSON.stringify(swooleLine[0])}\n` }) => {
@@ -2092,6 +2096,28 @@ test('runtime: a runtime family needs the key, the matching framework and its re
   assert.match(badValue.errors, /line 2: runtime must be one of/);
 });
 
+test('runtime: a skill without an active rule is another note, and naming its family says so', (t) => {
+  const yml = 'mode: canon-first\nruntime: octane-swoole\n';
+  const refs = [coreRefs, phpRefs, laravelRefs, emptySwooleRefs];
+  const unnamed = audit(t, { yml, refs, families: 'orchestration-di', input: '{"auditor": ["orchestration-di"]}\n{"clean": true, "family": "orchestration-di"}\n' });
+  assert.equal(unnamed.code, 0, unnamed.errors);
+  assert.deepEqual(unnamed.out.run.notes, ['runtime octane-swoole is set in .ai/kanon.yml at b, but laravel-octane-swoole-kanon holds no active rule yet: no runtime rule was checked']);
+  assert.equal(unnamed.out.run.runtime, 'octane-swoole');
+  const named = audit(t, { yml, refs });
+  assert.equal(named.code, 2);
+  assert.match(named.errors, /\.ai\/kanon\.yml at b sets runtime octane-swoole, but octane-swoole holds no active rule yet: leave it out of --families/);
+});
+
+test('runtime: a skill with an active rule gives no note, whether its family is named or not', (t) => {
+  const yml = 'mode: canon-first\nruntime: octane-swoole\n';
+  const named = audit(t, { yml });
+  assert.equal(named.code, 0, named.errors);
+  assert.deepEqual(named.out.run.notes, []);
+  const unnamed = audit(t, { yml, families: 'orchestration-di', input: '{"auditor": ["orchestration-di"]}\n{"clean": true, "family": "orchestration-di"}\n' });
+  assert.equal(unnamed.code, 0, unnamed.errors);
+  assert.deepEqual(unnamed.out.run.notes, []);
+});
+
 test('runtime: the table agrees with both schemas, no family joins a framework list and no prefix collides', () => {
   const names = Object.keys(RUNTIMES);
   const enumOf = (file, pick) => pick(JSON.parse(readFileSync(path.join(repoRoot, file), 'utf8')));
@@ -2115,14 +2141,20 @@ const of = (framework, files, available = () => true) => proposal({ framework, f
 const OCTANE = '{"require":{"laravel/octane":"^2"}}';
 const shellWords = (line) => JSON.parse(spawnSync('sh', ['-c', `node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- ${line}`], { encoding: 'utf8' }).stdout);
 
-// A copy of the script next to fake runtime skills, so that the default availability check finds them.
+// A copy of the script next to fake runtime skills with one active rule each, so that the default availability check finds them.
 const withSkills = (t, skills = ['symfony-frankenphp-kanon', 'symfony-frankenphp-classic-kanon', 'laravel-frankenphp-classic-kanon']) => {
   const root = mkdtempSync(path.join(tmpdir(), 'kanon-signals-skills-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'kanon-pr-audit', 'scripts');
   cpSync(here, scripts, { recursive: true });
-  for (const skill of skills) mkdirSync(path.join(root, skill, 'references'), { recursive: true });
+  for (const skill of skills) writeRuntimeRules(root, skill, '- `RUN-001` **MUST** keep no state.\n');
   return path.join(scripts, 'runtime-signals.mjs');
+};
+const writeRuntimeRules = (root, skill, rules) => {
+  const references = path.join(root, skill, 'references');
+  mkdirSync(references, { recursive: true });
+  const [family] = Object.values(RUNTIMES).find((runtime) => runtime.skill === skill).families;
+  writeFileSync(path.join(references, `${family}.md`), `# Rules\n\n${rules}`);
 };
 const signalsWith = (script, repo, framework, ...extra) => spawnSync('node', [script, '--framework', framework, '--repo', repo, ...extra], { encoding: 'utf8' });
 
@@ -2209,6 +2241,27 @@ test('runtime signals: a value whose rules are not installed is not recommended'
   assert.equal(of('laravel', { 'composer.json': OCTANE }, () => false), null);
   assert.equal(of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' }, () => false), null);
   assert.match(of('laravel', { 'composer.json': OCTANE }, (v) => v === 'octane-swoole'), /Choose among octane-swoole\. /);
+});
+
+test('runtime signals: the script proposes a value only once its skill is installed and holds an active rule', (t) => {
+  const script = withSkills(t, []);
+  const skills = path.resolve(path.dirname(script), '..', '..');
+  const swoole = makeRepo({ 'composer.json': OCTANE, Dockerfile: 'RUN pecl install swoole\n' });
+  const unclear = makeRepo({ 'composer.json': OCTANE });
+  after(() => { rmSync(swoole, { recursive: true, force: true }); rmSync(unclear, { recursive: true, force: true }); });
+  const printed = () => [swoole, unclear].map((repo) => {
+    const { status, stdout, stderr } = signalsWith(script, repo, 'laravel', '--head', 'HEAD');
+    assert.equal(status, 0, stderr);
+    return stdout;
+  });
+  assert.deepEqual(printed(), ['', ''], 'the skill is not installed');
+  writeRuntimeRules(skills, 'laravel-octane-swoole-kanon', '## Request code\n');
+  assert.deepEqual(printed(), ['', ''], 'the skill holds no active rule');
+  // A rule shared by several runtimes stands in the file of each of them, so it counts.
+  writeRuntimeRules(skills, 'laravel-octane-swoole-kanon', '## Request code\n\n- `RUN-001` **MUST NOT** keep state.\n');
+  const [withSignal, withoutSignal] = printed();
+  assert.match(withSignal, /signals point to octane-swoole \(`Dockerfile`\)/);
+  assert.match(withoutSignal, /Choose among octane-swoole\. /);
 });
 
 test('runtime signals: the script reads a commit and prints nothing when there is no signal', (t) => {
