@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOfItem } from './shared.mjs';
+import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOf, stacksOfItem } from './shared.mjs';
 import { bareName, globProblems, inScope, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
 import { exampleFiles, projectStackOf, withProject } from './example-project.mjs';
 
@@ -120,6 +120,10 @@ export function checkOxlintSpec(spec, catalog, specFile) {
           if (value[field] === undefined) continue;
           if (!isStringList(value[field])) own.push(`${id}: "${field}" must be a non-empty list of globs`);
           else own.push(...globProblems(id, field, value[field]));
+          const item = catalog.byTool.Oxlint.get(id);
+          if (field === 'files' && item?.entry && stacksOf(item.entry).includes('nextjs')) {
+            own.push(`${id}: "files" is not read for a Next.js entry (its proof runs without it, so the emitted config would never be tested); drop it, or put the entry in a stack whose proof reads it`);
+          }
         }
         if (value.jsPlugins !== undefined) {
           if (!isStringList(value.jsPlugins)) own.push(`${id}: "jsPlugins" must be a non-empty list of package specifiers`);

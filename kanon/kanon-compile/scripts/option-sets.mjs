@@ -31,6 +31,7 @@ export function expandBraces(glob) {
 // several segments, and a trailing `**` becomes `**`, `*` because it matches files, never the folder itself.
 export function parseGlob(glob) {
   if (typeof glob !== 'string' || glob === '') throw new GlobError('a glob must be a non-empty string');
+  if (/[[\]]/.test(glob)) throw new GlobError(`${glob} uses brackets, and Oxlint reads [id] as a character class, so it does not match a folder named [id]; use * for that segment`);
   if (UNSUPPORTED.test(glob)) throw new GlobError(`${glob} uses glob syntax that is not supported (only *, ?, ** as a whole segment and {a,b})`);
   checkBraces(glob);
   // A leading `./` anchors a glob without a slash to the root, which is the only way to write "the root only".

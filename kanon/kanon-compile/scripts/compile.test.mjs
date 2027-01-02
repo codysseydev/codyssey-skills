@@ -2526,6 +2526,17 @@ const TYPED = { plugins: ['typescript'], typeAware: true, rules: { 'typescript/n
 const PLUGGED = { jsPlugins: ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin'], rules: { '@tanstack/query/exhaustive-deps': 'error', 'vite-plus/prefer-vite-plus-imports': 'error' } };
 const oxCatalog = (ids) => ({ ids: new Set(ids), byTool: { Oxlint: new Map(ids.map((id) => [id, {}])) }, dupesByTool: { Oxlint: new Set() } });
 
+test('Oxlint spec check: files on a Next.js entry is refused, and a bracket glob says Oxlint reads it as a character class', () => {
+  const item = (scope) => ({ entry: { rule: 'r.', status: 'active', family: 'tooling', scope }, check: { status: 'verified' } });
+  const catalog = { ids: new Set(['N-001', 'N-002']), byTool: { Oxlint: new Map([['N-001', item('nextjs')], ['N-002', item('node')]]) }, dupesByTool: { Oxlint: new Set() } };
+  const rules = { rules: { 'no-debugger': 'error' } };
+  const text = checkOxlintSpec({ entries: { 'N-001': { ...rules, files: ['src/**'] }, 'N-002': { ...rules, files: ['app/[id]/**'] } } }, catalog, 'oxlint.json').join('\n');
+  assert.match(text, /N-001: "files" is not read for a Next.js entry/);
+  assert.doesNotMatch(text, /N-002: "files" is not read/);
+  assert.match(text, /N-002: files app\/\[id\]\/\*\* .*character class.*use \*/);
+  assert.deepEqual(checkOxlintSpec({ entries: { 'N-001': { ...rules, exempt: ['src/**'] }, 'N-002': { draft: 'x' } } }, catalog, 'oxlint.json'), []);
+});
+
 test('Oxlint spec check: packages hold exact versions, jsPlugins map to a package, typeAware needs oxlint-tsgolint', () => {
   const catalog = oxCatalog(['N-001', 'N-002']);
   const ok = { packages: PACKAGES, entries: { 'N-001': TYPED, 'N-002': PLUGGED } };
