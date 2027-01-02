@@ -3,7 +3,9 @@ paths:
   - '**/*.test.ts'
   - '**/*.spec.ts'
   - '**/tests/**'
+  - '**/*.vue'
   - 'vitest.config.*'
+  - 'vitest.setup.*'
   - 'vite.config.ts'
 ---
 
