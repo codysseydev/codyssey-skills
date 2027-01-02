@@ -9,7 +9,7 @@
   "intro": [
     "Design principles for the code of a Vue 3 app, with or without Nuxt 4: one job per layer, one table for the moves of a status, composition through slots, imports that point one way, and display arrays that are only output.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.",
-    "Two design rules hold here through `core-kanon`: DESIGN-001 (tools, not rules) and DESIGN-011 (guard clauses). Eleven more hold through `typescript-kanon`: TSDESIGN-001 to TSDESIGN-011, and VDESIGN-006 says what they mean in Vue code."
+    "Two design rules hold here through `core-kanon`: DESIGN-001 (tools, not rules) and DESIGN-011 (guard clauses). Eleven more come from `typescript-kanon`, TSDESIGN-001 to TSDESIGN-011: VDESIGN-006 says what they mean in Vue code and covers them in `.vue` files."
   ],
   "sections": [
     {
@@ -23,7 +23,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Separation of concerns by layer",
-          "rule": "Each layer does one job, and a file stays in its layer. A function that performs an effect (writes `window.location`, reads or writes storage, calls a third-party script) lives in a composable or in a small wrapper module. A pure rule stays in a module of pure functions, so a test can call it without a DOM. In Nuxt, `useFetch` and `useAsyncData` are composables, so a page or component that calls one of them is not a finding under this rule. **SHOULD**.",
+          "rule": "Each layer does one job, and a file stays in its layer. A function that performs an effect (writes `window.location`, reads or writes storage, calls a third-party script) lives in a composable or in a small wrapper module. A pure rule stays in a module of pure functions, so a test can call it without a DOM. In Nuxt, `useFetch` and `useAsyncData` are composables, so a page, a component or a composable that calls one of them is not a finding under this rule. **SHOULD**.",
           "table": [
             "| Layer | Files | Does | Does not |",
             "| --- | --- | --- | --- |",
@@ -62,7 +62,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "One transition table for a status that gates UI actions",
-          "rule": "When two or more UI actions are gated by the same status field, the allowed moves live in one `Record<Status, readonly Status[]>` typed by the status union, next to the status type, and components and composables ask `canTransition({ from, to })` instead of comparing `status` literals. A comparison in a template, such as `v-if=\"post.status === 'draft'\"` on a button, counts too. A flow with effects (an optimistic update, a call that can fail) keeps its moves in one action of the Pinia store. The table is a hint for the UI: the API enforces the real transition, as it enforces access (VACCESS-007). **SHOULD**.",
+          "rule": "When two or more UI actions are gated by the same status field, the allowed moves live in one `Record<Status, readonly Status[]>` typed by the status union, next to the status type, and components and composables ask `canTransition({ from, to })` instead of comparing `status` literals. A comparison in a template, such as `v-if=\"post.status === 'draft'\"` on a button, counts too. A flow with effects (an optimistic update, a call that can fail) keeps its moves in the one store action or composable that owns it (VDESIGN-001). The table is a hint for the UI: the API enforces the real transition, as it enforces access (VACCESS-007). **SHOULD**.",
           "why": "when each button checks `status === 'draft' || status === 'scheduled'` on its own, the rule about which move is legal is owned by nothing and is copied across components. One table reads top to bottom, and a new status fails to compile until its row exists.",
           "checks": [
             {
@@ -159,20 +159,21 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "The shared TypeScript design rules hold in a Vue project.",
-          "rule": "TSDESIGN-001 to TSDESIGN-011 hold in `.vue` and `.ts` files, each with its own keyword. A finding cites the TSDESIGN id, not this one. The list below says what some of them mean in Vue code; the others need no Vue form. **SHOULD**.",
+          "rule": "TSDESIGN-001 to TSDESIGN-011 hold in `.vue` and `.ts` files, each with its own keyword. In a `.ts` file a finding cites the TSDESIGN id. In a `.vue` file a finding cites this rule and names the TSDESIGN id in its text, because the audit gives the TypeScript rules `.ts` and `.tsx` files only. The list below says what they mean in Vue code. **SHOULD**.",
           "items": [
             "TSDESIGN-001 (pure functions hold the rules): a condition about a piece of data is a function beside its type, not an expression repeated in templates and in the `computed` of each component. The `computed` calls the function: `const isLate = computed(() => isOverdue(props.invoice, now.value))`.",
             "TSDESIGN-002 (do not mutate inputs): shared data is what comes from a store, a composable that loads data, or props (VSFC-021). A `computed` copies an array before it sorts or reverses it, for example `[...items.value].reverse()`, because `sort()` and `reverse()` change the source array.",
             "TSDESIGN-003 (typed data at the boundary): the service is the boundary. A template has no `?.` chain that copes with an uncertain shape; a `?.` on a value that has not loaded yet is fine. An input limit in a form matches what the API accepts, such as a minimum length for a search query, so the service sends no request the API rejects.",
             "TSDESIGN-004 (at most two property levels): a template expression is a reader like any other.",
             "TSDESIGN-007 (honest dependencies): only a composable, a plugin or one wrapper module per global touches the clock, the browser or the environment. `localStorage`, `sessionStorage` and `window.location` are read there, never in a rule function. In plain Vue one module reads the `VITE_` variables from `import.meta.env`, which are public strings. In Nuxt a composable, a plugin or a server route reads `useRuntimeConfig()`. A rule function gets the value as an argument.",
-            "TSDESIGN-009 (a union for outcomes the input causes): a function that a data-fetching library or `useAsyncData` runs throws on failure and returns no such union, because the error state of the library sees only an error that was thrown."
+            "TSDESIGN-009 (a union for outcomes the input causes): a function that a data-fetching library or `useAsyncData` runs throws on failure and returns no such union, because the error state of the library sees only an error that was thrown.",
+            "TSDESIGN-005 (a type for external data is a plain type with fields only), TSDESIGN-006 (a mapper is named for its source, such as `fromApiOrder`), TSDESIGN-008 (an expected failure is a named error, and nothing is swallowed), TSDESIGN-010 (a typed lookup table in place of a branching chain) and TSDESIGN-011 (an options object for a boolean parameter, for two parameters of the same primitive type, or for more than three parameters) hold as written."
           ],
           "why": "without this list a reader has to guess how a rule written for plain TypeScript applies to a template, a `computed` or a store. With server rendering the same component also runs on two machines whose clocks and time zones can differ, so a hidden `new Date()` gives two answers for one page.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: each cited rule has its own check in `typescript-kanon`, and a reviewer applies the Vue meaning given here.",
+              "coverage": "no deterministic check: in a `.ts` file each cited rule has its own check in `typescript-kanon`. In a `.vue` file a reviewer reads the script and the template against the list.",
               "status": "draft"
             }
           ],

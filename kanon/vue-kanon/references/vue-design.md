@@ -12,7 +12,7 @@ Design principles for the code of a Vue 3 app, with or without Nuxt 4: one job p
 
 Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.
 
-Two design rules hold here through `core-kanon`: DESIGN-001 (tools, not rules) and DESIGN-011 (guard clauses). Eleven more hold through `typescript-kanon`: TSDESIGN-001 to TSDESIGN-011, and VDESIGN-006 says what they mean in Vue code.
+Two design rules hold here through `core-kanon`: DESIGN-001 (tools, not rules) and DESIGN-011 (guard clauses). Eleven more come from `typescript-kanon`, TSDESIGN-001 to TSDESIGN-011: VDESIGN-006 says what they mean in Vue code and covers them in `.vue` files.
 
 ## Layers, composition and imports
 

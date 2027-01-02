@@ -90,7 +90,7 @@ Three rules of the source families are in `core-kanon`. They are printed in `kan
 - DESIGN-001: tools, not rules.
 - DESIGN-011: guard clauses.
 
-Eleven more `DESIGN-` sources are in `typescript-kanon` as TSDESIGN-001 to TSDESIGN-011 (see its extraction map). `vue-design` cites them and does not copy them; VDESIGN-006 says what they mean in Vue code (owner decision 2027-01-02).
+Eleven more `DESIGN-` sources are in `typescript-kanon` as TSDESIGN-001 to TSDESIGN-011 (see its extraction map). `vue-design` cites them and does not copy them; VDESIGN-006 says what they mean in Vue code (owner decision 2027-01-02) and covers them in `.vue` files, which the audit does not give to the TypeScript rules.
 
 A rule here cites a `typescript-kanon` rule by its id in that layer, for example `TS-012`, never by its `nextjs-kanon` id. The extraction map in `kanon/typescript-kanon/references/index.md` gives the target id for a `nextjs-kanon` id.
 
