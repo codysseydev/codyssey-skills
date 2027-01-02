@@ -1,0 +1,64 @@
+{
+  "subjects": ["sign-in", "access", "money"],
+  "path_words": {
+    "sign-in": [
+      "auth", "oauth", "authn", "authenticate", "authenticated", "authentication", "authenticator", "session",
+      "sessions", "sign-in", "sign-ins", "signin", "login", "logins", "log-in", "log-ins"
+    ],
+    "access": [
+      "authz", "authorize", "authorized", "authorization", "authorise", "authorised", "authorisation", "permission",
+      "permissions", "policy", "policies", "role", "roles", "authorizer", "authorizers"
+    ],
+    "money": [
+      "payment", "payments", "billing", "invoice", "invoices", "invoicing", "checkout", "checkouts"
+    ]
+  },
+  "content_patterns": {
+    "sign-in": [
+      { "name": "Laravel Auth facade", "pattern": "\\bAuth::", "example": "Auth::attempt($credentials);" },
+      { "name": "Laravel auth() login call", "pattern": "\\bauth\\(\\)->(?:attempt|login|logout|loginUsingId)\\(", "example": "auth()->attempt($credentials);" },
+      { "name": "Laravel password check", "pattern": "\\bHash::check\\(", "example": "if (Hash::check($password, $user->password)) {" },
+      { "name": "Symfony authenticator", "pattern": "\\b(?:AuthenticationUtils|UserAuthenticatorInterface|AbstractAuthenticator|PasswordAuthenticatedUserInterface)\\b", "example": "public function login(AuthenticationUtils $authenticationUtils): Response" },
+      { "name": "Auth.js sign-in call", "pattern": "\\b(?:signIn|signOut)\\(", "example": "await signIn('credentials', { email, password });" },
+      { "name": "Auth.js session call", "pattern": "\\b(?:getServerSession|NextAuth)\\(", "example": "const session = await getServerSession(authOptions);" },
+      { "name": "Node token call", "pattern": "\\b(?:jwt\\.(?:verify|sign)|passport\\.authenticate|bcrypt\\.compare|argon2\\.verify)\\(", "example": "const payload = jwt.verify(token, secret);" },
+      { "name": "Nuxt session helper", "pattern": "\\b(?:setUserSession|replaceUserSession|clearUserSession|requireUserSession|getUserSession)\\(", "example": "await setUserSession(event, { user });" },
+      { "name": "Auth middleware name", "pattern": "['\"]auth(?::[\\w,]+)?['\"]", "example": "Route::middleware('auth')->group(function () {" },
+      { "name": "Auth.js auth() call", "pattern": "\\bawait[ \\t]+auth\\(\\)", "example": "const session = await auth();" }
+    ],
+    "access": [
+      { "name": "Laravel Gate facade", "pattern": "\\bGate::", "example": "Gate::define('update-post', fn ($user, $post) => $user->id === $post->user_id);" },
+      { "name": "Laravel authorize call", "pattern": "->authorize\\(", "example": "$this->authorize('update', $post);" },
+      { "name": "Laravel can call", "pattern": "->(?:can|cannot)\\(['\"]", "example": "if ($user->can('update', $post)) {" },
+      { "name": "Laravel Blade can directive", "pattern": "@(?:can|cannot|canany)\\(", "example": "@can('update', $post)" },
+      { "name": "Laravel can middleware", "pattern": "['\"]can:\\w", "example": "Route::put('/posts/{post}', $action)->middleware('can:update,post');" },
+      { "name": "Role and permission call", "pattern": "->(?:hasRole|hasAnyRole|assignRole|syncRoles|hasPermissionTo|givePermissionTo|syncPermissions)\\(", "example": "$user->assignRole('admin');" },
+      { "name": "Symfony IsGranted attribute", "pattern": "#\\[IsGranted\\b", "example": "#[IsGranted('ROLE_ADMIN')]" },
+      { "name": "Symfony access check", "pattern": "\\b(?:denyAccessUnlessGranted|isGranted|AuthorizationCheckerInterface)\\b", "example": "$this->denyAccessUnlessGranted('EDIT', $post);" },
+      { "name": "Symfony voter", "pattern": "\\bextends Voter\\b", "example": "final class PostVoter extends Voter" },
+      { "name": "Symfony access_control", "pattern": "\\baccess_control:", "example": "access_control:" },
+      { "name": "Node permission check", "pattern": "\\b(?:hasPermission|hasRole|checkPermission|requireRole|requirePermission)\\(", "example": "if (!hasPermission(user, 'posts:write')) throw new ForbiddenError();" },
+      { "name": "Nuxt auth middleware", "pattern": "\\bmiddleware:[ \\t]*(?:\\[[ \\t]*)?['\"]auth", "example": "definePageMeta({ middleware: 'auth' });" },
+      { "name": "Symfony role constant", "pattern": "\\bROLE_[A-Z]", "example": "- { path: ^/admin, roles: ROLE_ADMIN }" },
+      { "name": "Vue route guard meta", "pattern": "\\brequiresAuth\\b", "example": "meta: { requiresAuth: true }," }
+    ],
+    "money": [
+      { "name": "Stripe client", "pattern": "\\bnew Stripe\\(|\\bStripeClient\\(|\\bloadStripe\\(", "example": "const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);" },
+      { "name": "Stripe API resource", "pattern": "\\bstripe\\.(?:paymentIntents|checkout|customers|subscriptions|charges|refunds|invoices)\\b", "example": "await stripe.paymentIntents.create({ amount, currency });" },
+      { "name": "Stripe webhook check", "pattern": "\\bwebhooks\\.constructEvent\\(", "example": "const event = stripe.webhooks.constructEvent(body, signature, secret);" },
+      { "name": "Laravel Cashier call", "pattern": "->(?:newSubscription|createAsStripeCustomer|invoiceFor|checkoutCharge|charge|refund)\\(|\\bCashier::", "example": "$user->newSubscription('default', $price)->create($paymentMethod);" },
+      { "name": "Paddle or Lemon Squeezy call", "pattern": "\\bPaddle\\.|\\blemonSqueezySetup\\(", "example": "Paddle.Checkout.open({ items });" }
+    ]
+  },
+  "never_count": {
+    "extensions": [
+      "css", "scss", "sass", "less", "styl", "pcss", "postcss", "md", "mdx", "markdown", "txt", "rst", "adoc",
+      "asciidoc", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "tif", "tiff", "svg", "woff", "woff2",
+      "ttf", "otf", "eot"
+    ],
+    "names": [
+      "composer.lock", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock",
+      "bun.lockb"
+    ]
+  }
+}

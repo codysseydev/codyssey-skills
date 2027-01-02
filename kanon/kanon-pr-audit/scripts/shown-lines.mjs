@@ -72,7 +72,7 @@ export function neverShown(lines, text, budget) {
 // The lines of `text` that `before` does not have, or has fewer times. It compares the two texts itself: git would run a
 // filter that the repository configures to compare a file of the working tree. A line that only moved is not counted, nor is
 // one whose line ending changed.
-function addedLines(before, text) {
+export function addedLines(before, text) {
   const left = new Map();
   for (const line of before.split(/\r?\n/)) left.set(line, (left.get(line) ?? 0) + 1);
   return text.split(/\r?\n/).filter((line) => {
