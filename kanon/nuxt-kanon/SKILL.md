@@ -71,7 +71,8 @@ Vue, where a file imports `ref` from `vue`; in Nuxt the framework functions are
 auto-imported. Where a row exists, the Nuxt rule in the last column decides. The rule
 issues (#387, #395 to #398) add a row for each `vue-kanon` rule that they change. The rules in
 the table are `candidate`, so they do not show in the rule files yet. The mechanism is
-proposed, not yet confirmed by the owner.
+proposed, not yet confirmed by the owner. The `VTOOL-008` row is confirmed (owner decision
+2027-01-02).
 
 | `vue-kanon` id | What changes in a Nuxt app | Nuxt rule |
 |---|---|---|
@@ -115,8 +116,9 @@ Owner decisions of 2026-12-18:
 
 Owner decision of 2027-01-02:
 
-- A component may call `useFetch`, `useAsyncData` and `callOnce`, and no other request
-  function. Other logic stays in `.ts` files. It narrows Vue pack decision 10 of 2026-12-18.
+- To load data, a component may call `useFetch`, `useAsyncData` and `callOnce`, and nothing
+  else. The request in the handler of such a call belongs to it. Other logic stays in `.ts`
+  files. This narrows Vue pack decision 10 of 2026-12-18.
 
 ## How to apply while writing
 
