@@ -87,12 +87,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "HTML from content in an iframe is sandboxed.",
-          "rule": "HTML from content that becomes the document of an iframe runs in a `sandbox`, however it gets there: `:srcdoc` in a template, `iframe.srcdoc = html`, `h('iframe', { srcdoc: html })`, or a `blob:` or `data:` address built from the content. The `sandbox` is a constant, and a script sets it before the document. `sandbox=\"\"` allows the least and is the first choice. It never holds `allow-scripts` together with `allow-same-origin`, no token that starts with `allow-top-navigation`, and no `allow-popups-to-escape-sandbox`. The iframe is a place for a whole document, such as the preview of an email, and no exception to VSEC-001. **MUST**.",
-          "why": "without `sandbox`, a `srcdoc` document has the same origin as the page, so a script in it can read what the page can read. An empty `sandbox` applies every restriction, and each token lifts one. `allow-scripts` and `allow-same-origin` together let such a document remove the attribute. The `allow-top-navigation` tokens let it send the whole page to another address, and `allow-popups-to-escape-sandbox` lets it open a window without the restrictions. A `sandbox` that is set after the document has loaded does not hold for it.",
+          "rule": "HTML from content that becomes the document of an iframe runs in a `sandbox`, however it gets there: `:srcdoc` in a template, `iframe.srcdoc = html`, `h('iframe', { srcdoc: html })`, or a `blob:` or `data:` address built from the content. The `sandbox` is a constant, and a script sets it before the document. `sandbox=\"\"` allows the least and is the first choice. Two tokens are never together: `allow-scripts` and `allow-same-origin`. These are never used: every token that starts with `allow-top-navigation`, and `allow-popups-to-escape-sandbox`. A PDF preview needs no `sandbox` when the code itself sets the type of the blob to the constant `application/pdf`: `new Blob([data], { type: 'application/pdf' })`. The type that came with a download does not count, so the result of `response.blob()` goes into such a new blob first. The iframe is a place for a whole document, such as the preview of an email, and no exception to VSEC-001. **MUST**.",
+          "why": "without `sandbox`, a `srcdoc` document has the same origin as the page, so a script in it can read what the page can read. An empty `sandbox` applies every restriction, and each token lifts one. `allow-scripts` and `allow-same-origin` together let such a document remove the attribute. The `allow-top-navigation` tokens let it send the whole page to another address, and `allow-popups-to-escape-sandbox` lets it open a window without the restrictions. A `sandbox` that is set after the document has loaded does not hold for it. For a PDF, MDN says that `sandbox` can stop the browser's own viewer from loading, and that this viewer already sandboxes what can run. `response.blob()` takes its type from the `Content-Type` of the response, so the server that sends the file would decide whether it is shown as HTML.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for `srcdoc` in templates, scripts and `h()`, and for a `blob:` or `data:` address in the `src` of an iframe, and checks that `sandbox` is a constant, is set first and holds none of the named tokens. No Oxlint rule reads a template, and the guard rows do not read `srcdoc`.",
+              "coverage": "no deterministic check: a reviewer looks for `srcdoc` in templates, scripts and `h()`, and for a `blob:` or `data:` address in the `src` of an iframe, and checks that `sandbox` is a constant, is set first and keeps to the tokens of the rule. For a PDF preview the reviewer looks for the constant type in the code. No Oxlint rule reads a template, and the guard rows do not read `srcdoc`.",
               "status": "draft"
             }
           ],
@@ -100,6 +100,8 @@
             "Vue guide, Security, potential dangers https://vuejs.org/guide/best-practices/security.html",
             "MDN, The iframe element, sandbox https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe",
             "MDN, HTMLIFrameElement srcdoc https://developer.mozilla.org/en-US/docs/Web/API/HTMLIFrameElement/srcdoc",
+            "MDN, Response blob() https://developer.mozilla.org/en-US/docs/Web/API/Response/blob",
+            "MDN, Blob() constructor https://developer.mozilla.org/en-US/docs/Web/API/Blob/Blob",
             "HTML Standard, the iframe element https://html.spec.whatwg.org/multipage/iframe-embed-object.html"
           ],
           "from": "new",
@@ -147,7 +149,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A URL from content is checked before it loads a page or receives a form.",
-          "rule": "A URL from content goes into `<iframe :src>`, `<form :action>`, `:formaction` or `<object :data>` only as the return value of the URL helper of VACCESS-003. Here the helper allows `http` and `https` and not `mailto`, and a value it rejects renders no element. The backend validates the URL before it saves it. For a URL from content in `href`, `window.open` and `location`, see VACCESS-003, and VACCESS-001 for a redirect target. The app itself writes no `javascript:` URL, in a script or in a template. A finding of that kind cites this rule wherever the string is used, also in `href`. A `blob:` or `data:` address that the app builds from content for an iframe is VSEC-003. **MUST**.",
+          "rule": "A URL from content goes into `<iframe :src>`, `<form :action>`, `:formaction` or `<object :data>` only as the return value of the URL helper of VACCESS-003. Here the helper allows `http` and `https` and not `mailto`, and a value it rejects renders no element. The backend validates the URL before it saves it. For a URL from content in `href`, `window.open` and `location`, see VACCESS-003, and VACCESS-001 for a redirect target. The app itself writes no `javascript:` URL, in a script or in a template. A finding of that kind cites this rule wherever the string is used, also in `href`. A `blob:` or `data:` address that the app builds from content for an iframe, a PDF preview included, is VSEC-003 and does not go through the helper. **MUST**.",
           "why": "a `javascript:` URL runs its code when the browser navigates to it. MDN names the `src` of an iframe and the `action` of a form among the places where that happens, and escaping the value does not change its scheme. A form also sends what the visitor typed to that address, and an `<object>` can show the document at the address inside the page. For example a CMS field `mapUrl` that fills an iframe needs the check.",
           "checks": [
             {
@@ -199,7 +201,7 @@
           "scope": "vue",
           "keyword": "MUST NOT",
           "title": "Content never supplies an attribute name or a handler.",
-          "rule": "An object from content, such as an API, a CMS or a URL gives, is not spread on an element or a component with `v-bind=\"object\"`, and not passed as the props of `h()`, whatever keys it holds. Declaring the props of the component is not enough: by default, a key that it does not declare becomes an attribute of its single root element. Each attribute is named in the template: `:title=\"item.title\" :width=\"item.width\"`. An object that the code builds from named fields, or that a schema has reduced to its named fields, is no object from content. No string from content goes into an attribute whose name starts with `on`, or into an event prop. An object that the code writes itself with an `innerHTML` key is VSEC-002. **MUST NOT**.",
+          "rule": "An object from content, such as an API, a CMS or a URL gives, is not spread on an element or a component with `v-bind=\"object\"`, and not passed as the props of `h()`, whatever keys it holds. Declaring the props of the component is not enough: by default, a key that it does not declare becomes an attribute of its single root element. Each attribute is named in the template: `:title=\"item.title\" :width=\"item.width\"`. An object that the code builds from named fields, or that a schema parser has reduced to its fields by dropping unknown keys, is no object from content. A TypeScript type or a cast removes no key at run time. No string from content goes into an attribute whose name starts with `on`, or into an event prop. An object that the code writes itself with an `innerHTML` key is VSEC-002. **MUST NOT**.",
           "why": "in HTML some attributes hold code and others load a page, so the name of an attribute decides what its value can do. The Vue guide warns against user text in attributes such as `onclick` and `onfocus`, because their value is JavaScript. Whoever fills the object picks the names. For example `<img v-bind=\"block.attributes\">` for a CMS image block accepts every attribute that the API sends, and not only the `src` and the `alt` the developer had in mind.",
           "checks": [
             {
@@ -211,7 +213,8 @@
           "sources": [
             "Vue guide, Security, JavaScript injection https://vuejs.org/guide/best-practices/security.html",
             "Vue guide, Template Syntax, binding multiple attributes https://vuejs.org/guide/essentials/template-syntax.html",
-            "Vue guide, Fallthrough Attributes https://vuejs.org/guide/components/attrs.html"
+            "Vue guide, Fallthrough Attributes https://vuejs.org/guide/components/attrs.html",
+            "TypeScript Handbook, The Basics, erased types https://www.typescriptlang.org/docs/handbook/2/basic-types.html"
           ],
           "from": "new",
           "status": "candidate"
@@ -229,12 +232,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Content picks a component only through a fixed map.",
-          "rule": "`<component :is>` and the first argument of `h()` take a value from a map in the code, such as `const blocks = { quote: QuoteBlock, image: ImageBlock }`. Content supplies only the key. The code checks the key with `Object.hasOwn(blocks, key)`, and an unknown key renders a fallback or nothing. An object that came out of parsed JSON is never passed to `:is`, and never as a child of `h()`. **MUST**.",
+          "rule": "`<component :is>` and the first argument of `h()` take a value from a map in the code, such as `const blocks: Record<string, Component> = { quote: QuoteBlock, image: ImageBlock }`. Content supplies only the key. The code checks the key with `Object.hasOwn(blocks, key)`, and an unknown key renders a fallback or nothing. An object that came out of parsed JSON is never passed to `:is`. **MUST**.",
           "why": "`is` takes an HTML tag name, the registered name of a component or the definition of a component. So content that picks the value picks what the page renders, and that can be an element that runs a script or loads another page. A component definition belongs in the code, like a template: the first rule of the Vue security guide is that a template never comes from content. For example a page builder that stores `type: \"quote\"` needs the map to say which components exist.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer follows the value of each `:is` and of the first argument of `h()` to the map, and looks for parsed JSON among the children of `h()`.",
+              "coverage": "no deterministic check: a reviewer follows the value of each `:is` and of the first argument of `h()` to the map.",
               "status": "draft"
             }
           ],
@@ -286,7 +289,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "The sanitizer also runs on the server.",
-          "rule": "The sanitizer of VSEC-001 cleans the HTML in the server render too, not only in the browser. Its library works without a browser window, or the server gives it one. The sanitizer function has no branch that returns the string as it is on the server, such as `if (import.meta.env.SSR) return html`, and the server build does not swap the function for one that does. A branch in the value of `v-html` itself is a finding of VSEC-001. **MUST**.",
+          "rule": "The sanitizer of VSEC-001 cleans the HTML in the server render too, not only in the browser. Its library works without a browser window, or the server gives it the window of an up-to-date jsdom. The DOMPurify README does not consider happy-dom safe. The sanitizer function has no branch that returns the string as it is on the server, such as `if (import.meta.env.SSR) return html`, and the server build does not swap the function for one that does. A branch in the value of `v-html` itself is a finding of VSEC-001. **MUST**.",
           "condition": "the app renders HTML on a server or at build time",
           "why": "the server sends finished HTML, the browser shows it, and Vue takes over the page later (hydration). HTML that was not cleaned on the server is therefore in the page before a sanitizer in the browser can run. Some libraries need a browser window: the DOMPurify README says that it needs a DOM on the server and recommends an up-to-date jsdom.",
           "checks": [
@@ -309,9 +312,9 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "State in the HTML is escaped by a serializer made for it.",
-          "rule": "Data that code writes into the HTML for the client, such as the state of the Pinia stores, is turned into text by a serializer that escapes it for a `<script>` element. The Pinia guide names `devalue`, and the client reads the text back with the same library. The output of plain `JSON.stringify` does not go into a `<script>` element, also not with `type=\"application/json\"`. This holds for every app and for any code that writes into the HTML itself, a Nuxt server hook or a Nitro plugin included. JSON-LD that goes through `useHead` is fine, because Unhead escapes it; in a Nuxt app, NUXTPAGE-009 says how, and a finding on it cites that id. **MUST**.",
+          "rule": "Data that code writes into the HTML for the client, such as the state of the Pinia stores, is turned into text by a serializer that escapes it for a `<script>` element. In `devalue` these are `stringify`, which the client reads back with `parse`, and `uneval`, whose output is code for the script element. The output of its `flatten` and of plain `JSON.stringify` is not escaped and does not go into a `<script>` element, also not with `type=\"application/json\"`. This holds for any code that writes into the HTML itself, a Nuxt server hook or a Nitro plugin included. JSON in a `script` entry of `useHead` is fine when its type is `application/json`, `application/ld+json`, `importmap` or `speculationrules`, because Unhead escapes it. In a Nuxt app such JSON in `useHead` is covered by NUXTPAGE-009, and a finding on it cites that id. **MUST**.",
           "condition": "the app renders HTML on a server or at build time",
-          "why": "the devalue README says that `JSON.stringify` does not protect state that holds user input: a text field with the closing tag of a `<script>` element in it ends the element early, and the rest of the field is read as HTML. The Pinia guide recommends `devalue`, which escapes such characters. It also names `JSON.stringify` as a faster option and asks the reader to protect the page against XSS, so its output needs that escaping first. The Unhead guide says that it escapes `<` in JSON scripts.",
+          "why": "the devalue README says that `JSON.stringify` does not protect state that holds user input: a text field with the closing tag of a `<script>` element in it ends the element early, and the rest of the field is read as HTML. The Pinia guide recommends `devalue`, and the README names `stringify` and `uneval` as the protection. The Pinia guide also names `JSON.stringify` as a faster option and asks the reader to protect the page against XSS, so its output needs that escaping first. The Unhead guide says that it escapes `<` in JSON scripts, and names JSON-LD, import maps and speculation rules next to plain JSON.",
           "checks": [
             {
               "tool": "review",
