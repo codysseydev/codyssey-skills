@@ -78,6 +78,10 @@ proposed, not yet confirmed by the owner.
 | `VSFC-004` | A layout file is named in kebab-case, not in PascalCase: `app/layouts/admin-side.vue`. A page file is exempt in `VSFC-004` itself, and `NUXT-009` names it. | `NUXT-010` |
 | `VSFC-005` | The file name alone has the two words, because the folder is not part of the name: `components/base/BaseButton.vue`, not `components/base/Button.vue`. This demand on the file name is a SHOULD, where `VSFC-005` is a MUST. | `NUXT-008` |
 | `VSFC-009` | The file name carries the prefix of the parent also inside a folder, because the folder does not add it: `components/todo/TodoListItem.vue`, not `components/todo/list/Item.vue`. | `NUXT-008` |
+| `VROUTE-018` | A `watch` with `immediate: true` does not load data: its `$fetch` runs on the server and again in the browser. `useFetch` or `useAsyncData` loads it, and its address and key read the param through a getter. The other forms of `VROUTE-018` stay. | `NUXTDATA-001`, `NUXTDATA-002`, `NUXTDATA-011` |
+| `VROUTE-021` | The component, or a composable that it calls, loads the data with `useFetch` or `useAsyncData`, and not with a request of its own. With a plain `await` the old page stays until the data is there, so no guard in `router.beforeResolve` loads it. The component shows the error, or the page throws it. The loading state shows only where one can occur. | `NUXTDATA-001`, `NUXTDATA-002`, `NUXTDATA-011`, `NUXTDATA-019`, `NUXTDATA-020` |
+| `VTOOL-008` | A `useFetch`, `useAsyncData` or `callOnce` call in a component is fine; the handler of `useAsyncData` only loads and returns. Other requests stay in `.ts` files. | `NUXTDATA-001`, `NUXTDATA-003` |
+| `VDESIGN-001` | A composable may call the app's own routes with `$fetch` itself, with no service between, because Nuxt types the answer. | `NUXTDATA-006` |
 
 ## Layout the rules may name
 
@@ -153,10 +157,9 @@ values are listed there.
 
 ## Status
 
-- The five rule files are generated from the catalog and show no rule yet. #395, #397, #398
-  and #387 added the `nuxt-structure`, `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries
-  as `candidate`. #396 adds the entries of `nuxt-data`. A rule shows in its file once its
-  entry is `active`.
+- The five rule files are generated from the catalog and show no rule yet. #395, #396, #397,
+  #398 and #387 added the `nuxt-structure`, `nuxt-data`, `nuxt-server`, `nuxt-tooling` and
+  `nuxt-page` entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
 - `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and
