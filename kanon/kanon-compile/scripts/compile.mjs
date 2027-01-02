@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan, Deptrac and Oxlint check into project config and proves it.
+// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan, Deptrac, Oxlint, tsc and Vitest check into project config and proves it.
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
@@ -7,6 +7,8 @@
 //   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs|node|nestjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs tsc --stack node|nestjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs vitest --stack node|nestjs --out <ts> [--allowlists <json>] [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `--only` on phparkitect and phpstan writes just the named rules, and writes nothing unless every named rule is in the
