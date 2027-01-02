@@ -64,6 +64,12 @@
           "title": "The source folder and the folder names keep their defaults.",
           "rule": "`nuxt.config.ts` does not set `srcDir` (the folder of the app code, `app/` by default), `serverDir`, or a name under `dir`. **SHOULD NOT**.",
           "why": "the file globs of this pack assume `app/`, `server/` and `layers/`, so with another source folder the audit does not find the files. The docs also advise keeping the defaults under `dir`; for `srcDir` they give the option and no advice. `srcDir: '.'` brings back the Nuxt 3 layout, where `pages/` sits at the root.",
+          "detect": {
+            "paths": [
+              "nuxt.config.*",
+              "layers/*/nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -150,6 +156,12 @@
           "title": "Scanning for project code is off in the root config.",
           "rule": "The root `nuxt.config.ts` sets `imports: { scan: false }`, which stops Nuxt from auto-importing the project's own code. It does not set `imports.autoImport: false`, which removes `ref` and `useFetch` too. The setting is not left to the config of a layer. **MUST**.",
           "why": "without the setting a missing import works and nothing reports it. With it, the typecheck does, and the typecheck is needed: `nuxt build` still exits 0 and the page answers with a 500, for example `useCart is not defined`. Set only in a layer's config, it switched scanning off for the whole app in Nuxt 4.7.1. The docs warn that the setting ends the override of a layer's composable by name; the import path decides instead (NUXT-016).",
+          "detect": {
+            "paths": [
+              "nuxt.config.*",
+              "layers/*/nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -186,6 +198,12 @@
           "title": "A project component is imported in the file that uses it.",
           "rule": "A `.vue` file imports each project component that its template uses, by path: `import UserCard from '~/components/UserCard.vue'`. Components of Nuxt (`NuxtLink`, `ClientOnly`) and of installed modules need no import. The path import gives up four features that work only through the registered name. (1) Instead of the `Lazy` prefix, write `defineAsyncComponent(() => import('~/components/OrderChart.vue'))`, and to delay hydration (the step that makes server HTML interactive), `defineLazyHydrationComponent('visible', () => import('~/components/OrderChart.vue'))`. (2) Instead of the `.client` suffix, wrap the component in `<ClientOnly>`. (3) For the `.server` suffix, which renders a component on the server only, there is no tested replacement. (4) An app component no longer replaces a layer's component by having its name: the import path decides. In an app that keeps its component folders registered (NUXT-007), a `.client.vue` or `.server.vue` file is imported from `#components`, the alias of the registered components. **MUST**.",
           "why": "Oxlint reads import lines and not template tags, so a boundary such as NUXT-016 can be checked only when the component is imported. Nuxt itself expects no import for a component (row C14 of the index). A path import of a `.client.vue` file drops the effect of the suffix with no message: in a planted case the server rendered the file and answered with a 500 when it read `window`.",
+          "detect": {
+            "paths": [
+              "app/**/*.vue",
+              "layers/*/app/**/*.vue"
+            ]
+          },
           "checks": [
             {
               "tool": "nuxt typecheck",
@@ -218,6 +236,12 @@
           "title": "Component folders are not registered, and an unknown component is a type error.",
           "rule": "The root `nuxt.config.ts` sets `components: { dirs: [] }`, so Nuxt does not register the files in `components/`, and `typescript: { tsConfig: { vueCompilerOptions: { checkUnknownComponents: true } } }`. The config of every layer with components sets `components: { dirs: [] }` too. An app that needs `.client.vue` or `.server.vue` files keeps its folders registered and says so in a comment. **SHOULD**.",
           "why": "by default a project component works with no import, so no line of the file shows the dependency, and a misspelled name is reported nowhere. With the folders unregistered and the flag missing, a forgotten import is just as silent: the typecheck and the build pass, and the production page holds an empty comment where the component should be. Only `nuxt dev` logs a warning. The root setting does not reach a layer: with an empty layer config, `<LayerCard />` with no import still passed the typecheck.",
+          "detect": {
+            "paths": [
+              "nuxt.config.*",
+              "layers/*/nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -248,6 +272,12 @@
           "title": "A component file carries the full component name.",
           "rule": "The file name is the whole component name, also inside a folder: `components/base/BaseButton.vue`, not `components/base/Button.vue`. Files of a UI kit (such as shadcn-vue in `components/ui/`) keep their names. VSFC-004 sets the casing, VSFC-005 the two words and VSFC-009 the prefix of a child component. **SHOULD**.",
           "why": "with a path import the folder is no longer part of the name, so `Button.vue` arrives as whatever the import calls it. VSFC-005 and VSFC-009 describe the default of Nuxt, which builds `BaseButton` from `base/Button.vue`. Nuxt drops a repeated word, so `base/BaseButton.vue` is `BaseButton` under that default too, and the docs recommend this form. It also shows a duplicate in a file search: where folders are registered, `base/Button.vue` and `BaseButton.vue` both become `BaseButton`, and Nuxt only warns (NUXT_B3011), uses one of them and exits 0.",
+          "detect": {
+            "paths": [
+              "app/components/**",
+              "layers/*/app/components/**"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -278,6 +308,12 @@
           "title": "The pages folder holds only pages.",
           "rule": "`app/pages/` does not hold a helper, a component that only one page uses, or a test. They go to `app/utils/`, `app/components/` and `test/`. A named view (`child@sidebar.vue`, which fills a second slot of the page `child.vue`) belongs to its page and stays. **MUST NOT**.",
           "why": "Nuxt makes a route from each page file, and a `.ts` file counts as one. In planted cases `pages/users/UserTable.vue` answered at `/users/UserTable`, and `pages/users/helpers.ts` became the route `/users/helpers`, which answers with a 500. The build passed both times. Nuxt skips `*.test.ts` and `*.spec.ts` files there, so a test does no harm, but NUXT-001 gives it a place.",
+          "detect": {
+            "paths": [
+              "app/pages/**",
+              "layers/*/app/pages/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -307,6 +343,16 @@
           "title": "Middleware, plugin and layout folders hold only what Nuxt registers.",
           "rule": "Route middleware is code that runs before a navigation, and a plugin is code that runs when the app starts. Each one is a file directly in `app/middleware/` or `app/plugins/`. A middleware may also be `app/middleware/<name>/index.ts`. `app/layouts/` holds only layouts. Helpers go to `app/utils/`. **MUST**.",
           "why": "a file in a subfolder is skipped with no message: a planted `auth.global.ts` in a subfolder of `app/middleware/` never ran, so a login check placed there protects nothing. A helper directly in the folder does the opposite: `app/plugins/helpers.ts` ran as a plugin and `app/layouts/helper.ts` became a layout. For a plugin, Nuxt also reads `<name>/index.ts`, but the docs mark that form as deprecated. Layouts in a subfolder are registered: `admin/Side.vue` is the layout `admin-side`.",
+          "detect": {
+            "paths": [
+              "app/middleware/**",
+              "app/plugins/**",
+              "app/layouts/**",
+              "layers/*/app/middleware/**",
+              "layers/*/app/plugins/**",
+              "layers/*/app/layouts/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -337,6 +383,12 @@
           "title": "A page is thin.",
           "rule": "A page reads the route parameters, sets the page meta, loads the data and puts components together. A rule or a calculation, such as the total of a cart or who may cancel an order, is a function in its own file, which the page calls (TSDESIGN-001, TSTEST-003). **SHOULD**.",
           "why": "a test of a page needs Nuxt around it, and a function is tested alone. A rule inside a page is also written again when a second page needs it.",
+          "detect": {
+            "paths": [
+              "app/pages/**",
+              "layers/*/app/pages/**"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -360,6 +412,14 @@
           "title": "A page and a layout have one root element.",
           "rule": "The template of a page and of a layout has one root element, with no other element and no HTML comment beside it. The root of a layout is an element and not `<slot />`. **MUST**.",
           "why": "the docs give the reason: Nuxt moves between pages and between layouts with a transition, which needs one element. They warn that a page with two roots, or with a comment beside the root, looks right when the server renders it and stays away when a visitor reaches it by a link. So a test that only opens the address does not find the fault. A run on Nuxt 4.7.1 did not fully agree with the docs: a planted page with two roots did appear after a click on a link, and the production build removed the comment.",
+          "detect": {
+            "paths": [
+              "app/pages/**",
+              "app/layouts/**",
+              "layers/*/app/pages/**",
+              "layers/*/app/layouts/**"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -384,6 +444,12 @@
           "title": "Route middleware does not call useRoute.",
           "rule": "A route middleware reads the target and the current route from its parameters `to` and `from`. It does not call `useRoute()`, and it does not call a composable that does. A composable that needs the route there takes it as an argument. **MUST NOT**.",
           "why": "during a navigation `useRoute()` is not the page the visitor goes to. In a planted run from `/one` to `/two` in the browser, `to` was `/two` and `useRoute()` was still `/one`, so a login check on it judges the wrong page. On the first request to the server both were equal, which hides the fault in a quick test.",
+          "detect": {
+            "paths": [
+              "app/middleware/**",
+              "layers/*/app/middleware/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -412,6 +478,12 @@
           "title": "Route middleware returns its redirect or its stop.",
           "rule": "A route middleware writes `return navigateTo('/login')` to redirect and `return abortNavigation()` to stop. A call without `return` is not enough. This is the Nuxt form of VROUTE-008. **MUST**.",
           "why": "Nuxt reads the decision from the return value. In a planted global middleware, both calls without `return` passed the typecheck and the build, and a request for the protected page answered 200 with its content. With `return` the redirect was a 302.",
+          "detect": {
+            "paths": [
+              "app/middleware/**",
+              "layers/*/app/middleware/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -442,6 +514,11 @@
           "title": "A layer is a folder in layers with its own nuxt.config.ts.",
           "rule": "A layer of the project is `layers/<name>/`. It has the folders of an app (`app/`, `server/`, `shared/`, `modules/`) as far as it needs them, and its own `nuxt.config.ts`, also when that file sets nothing. The root config does not list it under `extends`, which is for layers from npm or from outside the project. When the order of layers matters, number prefixes set it (`layers/1.base/`). **MUST**.",
           "why": "Nuxt registers each folder in `layers/` by itself, so an `extends` entry states the same thing twice. Without a `nuxt.config.ts` the folder is skipped: the build prints one warning and exits 0, and the pages of the layer answer 404. The docs also offer `extends` to set the order of local layers; this pack keeps one way. A prefix is part of the alias: `#layers/1.base/...`, so a new number changes the imports.",
+          "detect": {
+            "paths": [
+              "layers/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -495,6 +572,11 @@
           "title": "Code in a layer does not use the app aliases or import from the app.",
           "rule": "A file in `layers/<name>/` does not import through `~/`, `@/`, `~~/` or `@@/`, and it does not import from the app that uses the layer. It reaches its own files by a relative path or by its own alias, `#layers/<name>/app/...`. **MUST NOT**.",
           "why": "in Nuxt 4.7.1 two tools read `~/` in a layer in two ways. The typecheck looks in the app at the root. The build looks in the layer first, and then in the app. With a `utils/price.ts` in both, the types come from one file and the running code from the other, and `~~/` behaved the same. The docs disagree as well: one page says the alias means the project, another says it means the layer. A layer that imports from the app cannot be used without that app.",
+          "detect": {
+            "paths": [
+              "layers/**"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -524,6 +606,11 @@
           "title": "Paths in the config of a layer are absolute.",
           "rule": "A path in the `nuxt.config.ts` of a layer is built from the place of that file: `css: [fileURLToPath(new URL('./app/assets/main.css', import.meta.url))]`, with `fileURLToPath` from `node:url`. **MUST**.",
           "why": "the docs say that a relative path in a layer's config starts at the project that uses the layer, not at the layer. In a planted layer, `css: ['./app/assets/main.css']` gave the warning NUXT_B5025 and a failed build. The warning says that `css` entries are not read from the place of the config.",
+          "detect": {
+            "paths": [
+              "layers/*/nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -554,6 +641,13 @@
           "title": "A local module is a file that Nuxt finds by itself.",
           "rule": "A local module, which is build code of this project, is `modules/<name>.ts` or `modules/<name>/index.ts`. It is made with `defineNuxtModule` from `nuxt/kit`. It is listed under `modules` in `nuxt.config.ts` only when it must run at a given place among the installed modules. **MUST**.",
           "why": "Nuxt registers exactly these two forms. `modules/<name>/src/module.ts`, the layout of a published module, is skipped with no message, so the routes or components it adds are missing and nothing says why. `nuxt/kit` comes with Nuxt, so `@nuxt/kit` does not have to be a dependency. Listing a module moves it: in a planted case it ran once, at its place in the list.",
+          "detect": {
+            "paths": [
+              "modules/**",
+              "layers/*/modules/**",
+              "nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -578,6 +672,11 @@
           "title": "nuxt.config.ts only declares.",
           "rule": "`nuxt.config.ts` lists the modules, their options and the runtime config (settings that the server reads when it starts). It holds no rule or calculation of the application. A short hook may stay; a hook that grows goes to a local module (NUXT-019). **SHOULD**.",
           "why": "the config runs when the app is built, so code in it is not part of the app and no component test reaches it. A module has a name and a file of its own, for example `modules/sitemap.ts` instead of a long `pages:extend` hook in the config. This is a choice of this pack: the docs describe what a module is for, and do not say to keep logic out of the config.",
+          "detect": {
+            "paths": [
+              "nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -609,6 +708,11 @@
           "title": "The config sets a compatibility date.",
           "rule": "`nuxt.config.ts` sets `compatibilityDate` to a date, such as `compatibilityDate: '2027-01-02'`. The date tells Nitro (the server engine of Nuxt) and some modules which version of their behavior the app was written for. It is moved on purpose, in a change of its own. **MUST**.",
           "why": "without it Nuxt 4.7.1 uses 2025-07-15. Only `nuxt dev` in a terminal says so (NUXT_B5001); `nuxt build` and `nuxt typecheck` print nothing, so a pipeline does not show that the date is missing.",
+          "detect": {
+            "paths": [
+              "nuxt.config.*"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -663,6 +767,12 @@
           "title": "A project setting lives in nuxt.config.ts, and the small config files are tracked.",
           "rule": "A setting is in `nuxt.config.ts` and not a second time in `.nuxtrc`, a file of `key=value` lines. When `.nuxtrc` or `.nuxtignore` (a list of files that the build skips) exists in the project, it is committed. Patterns in `.nuxtignore` start at the project root: `app/pages/draft.vue`. The `setups` lines that Nuxt writes into `.nuxtrc` stay as they are. **SHOULD**.",
           "why": "when a key is in both files, `nuxt.config.ts` wins, so the line in `.nuxtrc` has no effect; lists are joined instead. A file that is not committed makes two machines build two apps: a local `ssr=false` turns server rendering off for one developer only. In a planted case a pattern that began with `pages/`, without `app/`, ignored nothing.",
+          "detect": {
+            "paths": [
+              ".nuxtrc",
+              ".nuxtignore"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -692,6 +802,11 @@
           "title": "The root tsconfig.json is not edited.",
           "rule": "The root `tsconfig.json` keeps the content that `npm create nuxt` writes: an empty `files` list and `references` to the four generated files in `.nuxt/`. It gets no `compilerOptions`, `include` or `extends`. Options go under `typescript` in `nuxt.config.ts`, for example `typescript.tsConfig.compilerOptions`. Which options to set is the matter of the tooling rules of this pack. **MUST NOT**.",
           "why": "the file only points to the real ones. In planted cases `compilerOptions` was ignored: `noUnusedLocals` reported nothing. An `include` was worse: `nuxt typecheck` stopped with a message about the config and did not report a type error in a page. The same options in `nuxt.config.ts` worked. They also worked with `extends` to `.nuxt/tsconfig.json` in place of the references, but the docs call that generated file legacy and plan to remove it.",
+          "detect": {
+            "paths": [
+              "tsconfig.json"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
