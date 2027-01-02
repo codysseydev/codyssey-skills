@@ -955,6 +955,18 @@ function silentText(silent) {
   return `, but ${silent.length} ${silent.length === 1 ? 'family' : 'families'} got no answer (${silent.join(', ')}), so this does not cover ${silent.length === 1 ? 'its' : 'their'} rules`;
 }
 
+// Opens the verdict when a run of two missed a family that the other run answered for. A family that both missed is for silentText.
+function incompleteText(silent, audited) {
+  const gaps = silent.flatMap((families, i) => {
+    const only = families.filter((family) => !silent[1 - i].includes(family));
+    if (only.length === 0) return [];
+    const run = `run ${i + 1} gave no answer`;
+    if (families.length === audited.length) return [run];
+    return [`${run} for ${only.length > 5 ? `${only.length} families` : only.join(', ')}`];
+  });
+  return gaps.length === 0 ? '' : `audit incomplete, ${gaps.join(' and ')}: `;
+}
+
 function trialSection(trial) {
   const out = ['### Trial of candidate rules (does not count)', ''];
   out.push('These rules are candidates: nobody has made them active, and this run tries them on real code. Nothing in this section counts in the verdict or the severity totals, and nothing here is a reason to hold back a merge.', '');
@@ -1064,14 +1076,15 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   if (result.trial !== undefined) out.push(...trialSection(result.trial));
   const total = real.length;
   const noResult = total === 0 && !nothing && silentEvery.length === run.families_audited.length;
+  const incomplete = two ? incompleteText(silent, run.families_audited) : '';
   let verdict;
   if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
   else if (nothing) verdict = 'nothing in scope';
   else if (noResult) verdict = 'no result: no family got an answer';
-  else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
+  else verdict = run.mode === 'canon-first' && incomplete === '' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}${noResult ? '' : silentText(silentEvery)}${notCoveredText(run)}${unseenText(run.families_audited, shownRuns)}`, '');
+  out.push(`**Verdict:** ${incomplete}${verdict}${noResult ? '' : silentText(silentEvery)}${notCoveredText(run)}${unseenText(run.families_audited, shownRuns)}`, '');
   return out.join('\n');
 }
 

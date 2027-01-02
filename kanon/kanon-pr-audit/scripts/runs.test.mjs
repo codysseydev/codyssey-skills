@@ -349,7 +349,7 @@ test('bad input exits 2', () => {
 const FIXTURE_REFS = ['core-kanon', 'php-kanon', 'laravel-kanon'].flatMap((skill) => ['--references', path.join(kanon, skill, 'references')]);
 
 // Runs runs.mjs, lets a shell read its ready line, and gives that to findings.mjs with the auditor file of each run.
-const endToEnd = (repo, runsArgs, inputs) => {
+const endToEnd = (repo, runsArgs, inputs, families = 'orchestration-di') => {
   const got = decide(repo, runsArgs);
   assert.equal(got.status, 0, got.stderr);
   const dir = path.join(scratch, `e2e-${counter++}`);
@@ -360,7 +360,7 @@ const endToEnd = (repo, runsArgs, inputs) => {
     return file;
   });
   const command = [
-    'node', quote(findingsScript), '--framework', 'laravel', ...FIXTURE_REFS.map(quote), '--families', 'orchestration-di', '--base', quote(repo.base), '--head', 'HEAD', '--repo', quote(repo.dir),
+    'node', quote(findingsScript), '--framework', 'laravel', ...FIXTURE_REFS.map(quote), '--families', families, '--base', quote(repo.base), '--head', 'HEAD', '--repo', quote(repo.dir),
     ...files.flatMap((file) => ['--input', quote(file)]), got.ready, '--out-json', quote(path.join(dir, 'findings.json')), '--out-report', quote(path.join(dir, 'report.md')),
   ].join(' ');
   const done = spawnSync('sh', ['-c', command], { encoding: 'utf8' });
@@ -398,6 +398,44 @@ test('end to end: --runs 1 on an auth path is one run and the report names the a
   const { done, report } = endToEnd(authRepo(), ['--runs', '1'], [orch(10)]);
   assert.equal(done.status, 0, done.stderr);
   assert.match(report, /^Runs: 1\. Why: .*--runs 1.*the list would have asked for 2/m);
+});
+
+// ---- an incomplete audit says so in the verdict --------------------------------------------
+
+const TWO = 'orchestration-di,testing';
+const auditor = (family) => `${JSON.stringify({ auditor: [family] })}\n`;
+const clean = (family) => auditor(family) + `${JSON.stringify({ clean: true, family })}\n`;
+const bothClean = clean('orchestration-di') + clean('testing');
+const verdictOf = (inputs) => {
+  const { done, report } = endToEnd(authRepo(), [], inputs, TWO);
+  assert.equal(done.status, 0, done.stderr);
+  return report.split('\n').find((l) => l.startsWith('**Verdict:**'));
+};
+
+test('a second run that sent nothing makes the verdict say the audit is incomplete', () => {
+  assert.equal(verdictOf([bothClean, '']), '**Verdict:** audit incomplete, run 2 gave no answer: no findings');
+});
+
+test('one family without an answer in one run is named with its run in the verdict', () => {
+  const partly = clean('orchestration-di') + auditor('testing');
+  assert.equal(verdictOf([bothClean, partly]), '**Verdict:** audit incomplete, run 2 gave no answer for testing: no findings');
+  assert.equal(verdictOf([partly, bothClean]), '**Verdict:** audit incomplete, run 1 gave no answer for testing: no findings');
+});
+
+test('an incomplete audit with a finding says incomplete first and keeps the count', () => {
+  const found = orch(10) + clean('testing');
+  assert.equal(verdictOf([found, orch(10) + auditor('testing')]), '**Verdict:** audit incomplete, run 2 gave no answer for testing: 1 finding (1 high / 0 med / 0 low)');
+});
+
+test('gaps in both runs on different families are both in the verdict', () => {
+  assert.equal(
+    verdictOf([auditor('orchestration-di') + clean('testing'), clean('orchestration-di') + auditor('testing')]),
+    '**Verdict:** audit incomplete, run 1 gave no answer for orchestration-di and run 2 gave no answer for testing: no findings',
+  );
+});
+
+test('two complete and clean runs stay canon-compliant', () => {
+  assert.equal(verdictOf([bothClean, bothClean]), '**Verdict:** canon-compliant');
 });
 
 // ---- the second run sees nothing of the first ----------------------------------------------
@@ -452,7 +490,7 @@ test('SKILL.md and fan-out.md tell the orchestrator to decide once, spawn both r
   assert.match(step5, /an auditor file and a `shown-lines\.mjs` call for each run/);
   assert.match(step5, /`--cost <tokens\|unknown>,<seconds\|unknown>`/);
   assert.match(step5, /never a guess/);
-  assert.match(step5, /When the second run cannot finish, for example at a usage limit, write the report with one input and `--runs 1 --runs-why 'the second run did not finish'`/);
+  assert.match(step5, /When one of the two runs cannot finish, for example at a usage limit, keep the arguments that `runs\.mjs` printed and still give both `--input` files\. Each file holds the lines that came, with the `\{"auditor": \.\.\.\}` line of every auditor of that run, also of one that sent nothing\. A file is empty only when nothing came at all\. The verdict line then says that the audit is incomplete and which run gave no answer\. Tell the user\./);
   const step1 = flat(skill.split('\n### 1. ')[1].split('\n### 2. ')[0]);
   assert.match(step1, /with an empty input file and `--families none`\..* Skip step 4, and pass `--runs 1 --runs-why 'nothing was in scope, so no auditor ran'` to `findings\.mjs` in step 5: with nothing in scope there is one run, with a reason that says so/);
   assert.match(flat(fanOut), /Write every auditor's JSON lines of a run to one file/);
