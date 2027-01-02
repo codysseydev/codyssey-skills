@@ -1209,6 +1209,73 @@
           ],
           "lane_note": "Laravel counterpart: HTTP-015 (no validated() spread into create or update).",
           "status": "active"
+        },
+        {
+          "id": "SYM-133",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MAY",
+          "rule": "An event that must not be lost **MAY** use a Doctrine transport (`symfony/doctrine-messenger` 5.1+) on the connection of the command's transaction, such as `doctrine://default`, as its outbox, so the change and the message are stored together or not at all. SYM-022 says how to dispatch to such a transport: without `DispatchAfterCurrentBusStamp`. Delivery is at least once: when a worker dies after the handler and before the acknowledgement, the message is delivered again, so its handlers have to be safe to run twice. With Redis, AMQP, SQS or a transport on another connection, the event is sent after the commit (SYM-022), so a crash in between loses it. An own outbox table with a console command that relays its rows is another way, and Symfony 8.2 adds an `outbox` option to transports.",
+          "applies_to": [
+            "Domain events",
+            "Messenger transports"
+          ],
+          "why": "so the change and the message are stored together or not at all",
+          "detect": {
+            "signals": [
+              "doctrine://",
+              "DispatchAfterCurrentBusStamp",
+              "outbox"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "No deterministic check: the reviewer asks whether the event may be lost, and reads in `routing` and `transports` where it goes. When it must not be lost and its transport is not on the connection of the command's transaction, ask what sends it after a crash. Two things are checked under other rules and are not findings here: the stamp under SYM-022, and a listener that is not safe to run twice under PHP-042.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\DependencyInjection\\Attribute\\Target;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Messenger\\MessageBusInterface;\nuse Symfony\\Component\\Messenger\\Stamp\\DispatchAfterCurrentBusStamp;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'uuid')]\n        private Uuid $id,\n    ) {}\n\n    public static function place(Uuid $id): self\n    {\n        return new self($id);\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'invoices')]\nfinal class Invoice\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    private function __construct(\n        #[ORM\\Column(type: 'uuid', unique: true)] // one invoice for one order, also when two workers run\n        private Uuid $orderId,\n    ) {}\n\n    public static function forOrder(Uuid $orderId): self\n    {\n        return new self($orderId);\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(409)]\nfinal class OrderAlreadyInvoiced extends OrderException {}\n\ninterface OrderRepository\n{\n    public function add(Order $order): void;\n}\n\ninterface InvoiceRepository\n{\n    public function existsForOrder(Uuid $orderId): bool;\n\n    /** @throws OrderAlreadyInvoiced */\n    public function add(Invoice $invoice): void;\n}\n\nfinal readonly class PlaceOrderCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\nfinal readonly class OrderPlaced\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\nfinal readonly class CreateInvoiceCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private OrderRepository $orders,\n        #[Target('event.bus')]\n        private MessageBusInterface $eventBus,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        $this->orders->add(Order::place($command->orderId));\n\n        // The transport is on another connection, so SYM-022 asks for the stamp and the message is sent after the commit.\n        // A process that dies in between has stored the order and lost the event.\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId), [new DispatchAfterCurrentBusStamp()]);\n    }\n}\n\n/** Runs in the worker. */\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class CreateInvoiceListener\n{\n    public function __construct(private MessageBusInterface $commandBus) {} // command.bus is the default bus\n\n    public function __invoke(OrderPlaced $event): void\n    {\n        $this->commandBus->dispatch(new CreateInvoiceCommand($event->orderId));\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(CreateInvoiceCommand $command): void\n    {\n        // The worker can receive the same message twice.\n        if ($this->invoices->existsForOrder($command->orderId)) {\n            return;\n        }\n\n        $this->invoices->add(Invoice::forOrder($command->orderId));\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Invoice;\nuse Billing\\Order\\InvoiceRepository;\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderAlreadyInvoiced;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\DBAL\\Exception\\UniqueConstraintViolationException;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}\n\nfinal readonly class DoctrineInvoiceRepository implements InvoiceRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function existsForOrder(Uuid $orderId): bool\n    {\n        return null !== $this->entityManager->getRepository(Invoice::class)->findOneBy(['orderId' => $orderId]);\n    }\n\n    public function add(Invoice $invoice): void\n    {\n        $this->entityManager->persist($invoice);\n\n        try {\n            $this->entityManager->flush(); // inside the transaction of the middleware\n        } catch (UniqueConstraintViolationException $e) {\n            throw new OrderAlreadyInvoiced('This order has an invoice.', previous: $e);\n        }\n    }\n}\n\n/* config/packages/messenger.yaml\nframework:\n    messenger:\n        transports:\n            # queue is a second Doctrine connection, not the one of command.bus; a migration creates the table\n            async: 'doctrine://queue?auto_setup=0'\n        routing:\n            Billing\\Order\\OrderPlaced: async\n*/",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\DependencyInjection\\Attribute\\Target;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Messenger\\MessageBusInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'uuid')]\n        private Uuid $id,\n    ) {}\n\n    public static function place(Uuid $id): self\n    {\n        return new self($id);\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'invoices')]\nfinal class Invoice\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    private function __construct(\n        #[ORM\\Column(type: 'uuid', unique: true)] // one invoice for one order, also when two workers run\n        private Uuid $orderId,\n    ) {}\n\n    public static function forOrder(Uuid $orderId): self\n    {\n        return new self($orderId);\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(409)]\nfinal class OrderAlreadyInvoiced extends OrderException {}\n\ninterface OrderRepository\n{\n    public function add(Order $order): void;\n}\n\ninterface InvoiceRepository\n{\n    public function existsForOrder(Uuid $orderId): bool;\n\n    /** @throws OrderAlreadyInvoiced */\n    public function add(Invoice $invoice): void;\n}\n\nfinal readonly class PlaceOrderCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\nfinal readonly class OrderPlaced\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\nfinal readonly class CreateInvoiceCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private OrderRepository $orders,\n        #[Target('event.bus')]\n        private MessageBusInterface $eventBus,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        $this->orders->add(Order::place($command->orderId));\n\n        // No DispatchAfterCurrentBusStamp: the transport inserts the message row\n        // on the same connection, inside the transaction that stores the order.\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId));\n    }\n}\n\n/** Runs in the worker. */\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class CreateInvoiceListener\n{\n    public function __construct(private MessageBusInterface $commandBus) {} // command.bus is the default bus\n\n    public function __invoke(OrderPlaced $event): void\n    {\n        $this->commandBus->dispatch(new CreateInvoiceCommand($event->orderId));\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(CreateInvoiceCommand $command): void\n    {\n        // The worker can receive the same message twice.\n        if ($this->invoices->existsForOrder($command->orderId)) {\n            return;\n        }\n\n        $this->invoices->add(Invoice::forOrder($command->orderId));\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Invoice;\nuse Billing\\Order\\InvoiceRepository;\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderAlreadyInvoiced;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\DBAL\\Exception\\UniqueConstraintViolationException;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}\n\nfinal readonly class DoctrineInvoiceRepository implements InvoiceRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function existsForOrder(Uuid $orderId): bool\n    {\n        return null !== $this->entityManager->getRepository(Invoice::class)->findOneBy(['orderId' => $orderId]);\n    }\n\n    public function add(Invoice $invoice): void\n    {\n        $this->entityManager->persist($invoice);\n\n        try {\n            $this->entityManager->flush(); // inside the transaction of the middleware\n        } catch (UniqueConstraintViolationException $e) {\n            throw new OrderAlreadyInvoiced('This order has an invoice.', previous: $e);\n        }\n    }\n}\n\n/* config/packages/messenger.yaml\nframework:\n    messenger:\n        transports:\n            # default is the Doctrine connection of command.bus; a migration creates the table\n            async: 'doctrine://default?auto_setup=0'\n        routing:\n            Billing\\Order\\OrderPlaced: async\n*/"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-event-sourcing/outbox-pattern-reliable-event-publishing"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "The format is ``doctrine://<connection_name>``, in case you have multiple connections",
+              "package": "symfony/doctrine-messenger 5.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Moved Doctrine transport to package `symfony/doctrine-messenger`.",
+              "package": "symfony/doctrine-messenger 5.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Middleware/DispatchAfterCurrentBusMiddleware.php",
+              "quote": "handled after the Doctrine transaction has been committed.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "A message can be **delivered more than once** under normal operating conditions.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.2/messenger.html",
+              "quote": "The ``outbox`` transport option was introduced in Symfony 8.2.",
+              "package": "symfony/messenger 8.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.2/messenger.html",
+              "quote": "otherwise, the message is stored after the transaction is committed.",
+              "package": "symfony/messenger 8.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-042 and ORCH-042 (the job row is inserted in the transaction of the handler when the jobs table is on the same connection).",
+          "status": "candidate"
         }
       ]
     }
