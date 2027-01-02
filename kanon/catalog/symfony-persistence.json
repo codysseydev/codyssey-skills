@@ -604,6 +604,217 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "SYM-130",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A value object of the module, such as money, a date range or an email address, **SHOULD** be stored as a Doctrine embeddable (`#[ORM\\Embeddable]`, `doctrine/orm` 2.9+) when it has several columns, and as an embeddable or through a custom DBAL type (`doctrine/dbal`) when it has one, not as raw strings or ints on the entity, so two ids cannot be swapped and amounts of two currencies cannot be added by accident. Doctrine builds a loaded embeddable without its constructor, so the checks in the constructor do not run again on a load. The DBAL type class belongs to the infrastructure code, such as the folder of the repository adapter, not to the domain (SYM-070). A value object used as `#[ORM\\Id]` needs `__toString()`. A query parameter names its type: `setParameter('customer', $customerId, 'customer_id')`. An embedded object is never null after a load. When the value can be missing, map nullable columns and let a method of the entity return the object or null, or use a one-column type with `nullable: true`. Not a violation: a lifecycle state (SYM-082), the id of another module (SYM-103), an id from `symfony/uid` with its own Doctrine type, a generated key that the domain never reads, such as the row id of a child entity, a read-only read model (SYM-068), and a plain value without rules, such as a quantity.",
+          "applies_to": [
+            "entities",
+            "value objects"
+          ],
+          "why": "so two ids cannot be swapped and amounts of two currencies cannot be added by accident",
+          "detect": {
+            "signals": [
+              "#[ORM\\Embeddable]",
+              "#[ORM\\Embedded]",
+              "extends Type",
+              "type: 'guid'",
+              "Currency",
+              "Amount",
+              "InCents"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Read the mapped properties of each entity. A violation is a value with rules of its own, such as an amount with its currency, a start and an end, an email address or an id of the same module, that is mapped as `string` or `int`. A violation is also a DBAL type class in a domain or application folder, a `setParameter()` with such a value object and no type name, and an `#[ORM\\Embedded]` property with a nullable type. Lifecycle states, ids of other modules, `symfony/uid` ids, generated keys that the domain never reads, read-only read models and plain values without rules are not reported. A value with one column may be an embeddable or use a DBAL type, and neither is reported. A search for `Currency` or `InCents` finds money, but no search tells whether a string has rules.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'guid')]\n        private string $id,\n        #[ORM\\Column(type: 'guid')]\n        private string $customerId, // the same type as the order id\n        #[ORM\\Column]\n        private int $totalAmount, // the amount and its currency are two loose values\n        #[ORM\\Column(length: 3)]\n        private string $totalCurrency,\n    ) {}\n\n    public static function place(string $id, string $customerId, int $totalAmount, string $totalCurrency): self\n    {\n        return new self($id, $customerId, $totalAmount, $totalCurrency);\n    }\n\n    public function addShipping(int $amount, string $currency): void\n    {\n        $this->totalAmount += $amount; // 1000 JPY on top of 1000 EUR gives 2000 EUR\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\ninterface OrderRepository\n{\n    public function get(string $id): Order;\n\n    /** @return list<Order> */\n    public function ofCustomer(string $customerId): array;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class PlaceOrderCommand\n{\n    public function __construct(\n        public string $orderId,\n        public string $customerId,\n        public int $totalAmount,\n        public string $totalCurrency,\n        public int $shippingAmount,\n        public string $shippingCurrency,\n    ) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // the two ids are swapped, and nothing complains\n        $order = Order::place($command->customerId, $command->orderId, $command->totalAmount, $command->totalCurrency);\n        $order->addShipping($command->shippingAmount, $command->shippingCurrency);\n        $this->orders->add($order);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(string $id): Order\n    {\n        return $this->entityManager->find(Order::class, $id) ?? throw new OrderNotFound('Order not found.');\n    }\n\n    /** @return list<Order> */\n    public function ofCustomer(string $customerId): array\n    {\n        return $this->entityManager\n            ->createQuery('SELECT o FROM Billing\\Order\\Order o WHERE o.customerId = :customer')\n            ->setParameter('customer', $customerId)\n            ->getResult();\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\n/** Several columns: an embeddable. They are stored in the table of the order. */\n#[ORM\\Embeddable]\nfinal readonly class Money\n{\n    public function __construct(\n        #[ORM\\Column]\n        public int $amount,\n        #[ORM\\Column(length: 3)]\n        public string $currency,\n    ) {\n        if ($amount < 0 || 1 !== preg_match('/^[A-Z]{3}$/', $currency)) {\n            throw new InvalidMoney('Money needs an amount of 0 or more and an ISO 4217 currency code.');\n        }\n    }\n\n    public function plus(self $other): self\n    {\n        if ($this->currency !== $other->currency) {\n            throw new InvalidMoney('Amounts of two currencies cannot be added.');\n        }\n\n        return new self($this->amount + $other->amount, $this->currency);\n    }\n}\n\n/** One column: the DBAL type order_id. Doctrine needs __toString() on an object that is an #[ORM\\Id]. */\nfinal readonly class OrderId implements \\Stringable\n{\n    private function __construct(private string $value) {}\n\n    public static function fromString(string $value): self\n    {\n        return new self(Uuid::fromString($value)->toRfc4122());\n    }\n\n    public function __toString(): string\n    {\n        return $this->value;\n    }\n}\n\n/** Billing has its own customers and owns this id class. */\nfinal readonly class CustomerId implements \\Stringable\n{\n    private function __construct(private string $value) {}\n\n    public static function fromString(string $value): self\n    {\n        return new self(Uuid::fromString($value)->toRfc4122());\n    }\n\n    public function __toString(): string\n    {\n        return $this->value;\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'order_id')]\n        private OrderId $id,\n        #[ORM\\Column(type: 'customer_id')]\n        private CustomerId $customerId,\n        #[ORM\\Embedded]\n        private Money $total,\n    ) {}\n\n    public static function place(OrderId $id, CustomerId $customerId, Money $total): self\n    {\n        return new self($id, $customerId, $total);\n    }\n\n    public function addShipping(Money $cost): void\n    {\n        $this->total = $this->total->plus($cost); // a new object, never a changed one\n    }\n\n    public function total(): Money\n    {\n        return $this->total;\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\n#[WithHttpStatus(422)]\nfinal class InvalidMoney extends OrderException {}\n\ninterface OrderRepository\n{\n    public function get(OrderId $id): Order;\n\n    /** @return list<Order> */\n    public function ofCustomer(CustomerId $customerId): array;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class PlaceOrderCommand\n{\n    public function __construct(\n        public OrderId $orderId,\n        public CustomerId $customerId,\n        public Money $total,\n        public Money $shipping,\n    ) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        $order = Order::place($command->orderId, $command->customerId, $command->total); // swapped ids are a TypeError\n        $order->addShipping($command->shipping); // JPY on top of EUR is an InvalidMoney\n        $this->orders->add($order);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\CustomerId;\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderId;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\DBAL\\Platforms\\AbstractPlatform;\nuse Doctrine\\DBAL\\Types\\Type;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class OrderIdType extends Type\n{\n    /** @param array<string, mixed> $column */\n    #[\\Override]\n    public function getSQLDeclaration(array $column, AbstractPlatform $platform): string\n    {\n        return $platform->getGuidTypeDeclarationSQL($column);\n    }\n\n    #[\\Override]\n    public function convertToPHPValue(mixed $value, AbstractPlatform $platform): ?OrderId\n    {\n        return null === $value ? null : OrderId::fromString($value);\n    }\n\n    #[\\Override]\n    public function convertToDatabaseValue(mixed $value, AbstractPlatform $platform): ?string\n    {\n        return null === $value ? null : (string) $value;\n    }\n}\n\nfinal class CustomerIdType extends Type\n{\n    /** @param array<string, mixed> $column */\n    #[\\Override]\n    public function getSQLDeclaration(array $column, AbstractPlatform $platform): string\n    {\n        return $platform->getGuidTypeDeclarationSQL($column);\n    }\n\n    #[\\Override]\n    public function convertToPHPValue(mixed $value, AbstractPlatform $platform): ?CustomerId\n    {\n        return null === $value ? null : CustomerId::fromString($value);\n    }\n\n    #[\\Override]\n    public function convertToDatabaseValue(mixed $value, AbstractPlatform $platform): ?string\n    {\n        return null === $value ? null : (string) $value;\n    }\n}\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(OrderId $id): Order\n    {\n        return $this->entityManager->find(Order::class, $id) ?? throw new OrderNotFound('Order not found.');\n    }\n\n    /** @return list<Order> */\n    public function ofCustomer(CustomerId $customerId): array\n    {\n        return $this->entityManager\n            ->createQuery('SELECT o FROM Billing\\Order\\Order o WHERE o.customerId = :customer')\n            ->setParameter('customer', $customerId, 'customer_id') // without the name the DBAL type is not used\n            ->getResult();\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}\n\n/* config/packages/doctrine.yaml\ndoctrine:\n    dbal:\n        types:\n            order_id: Billing\\Infrastructure\\OrderIdType\n            customer_id: Billing\\Infrastructure\\CustomerIdType\n*/"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/persisting-aggregates-with-eloquent-and-doctrine"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/attributes-reference.rst",
+              "quote": "Doctrine ORM provides support for mapping metadata using PHP attributes as of version 2.9.",
+              "package": "doctrine/orm 2.9+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/tutorials/embeddables.rst",
+              "quote": "to reduce duplication or separating concerns. Value objects such as date range",
+              "package": "doctrine/orm 2.9+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/src/Mapping/PropertyAccessors/EmbeddablePropertyAccessor.php",
+              "quote": "$embeddedObject = self::$instantiator->instantiate($this->embeddedClass);",
+              "package": "doctrine/orm 3.4+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/cookbook/custom-mapping-types.rst",
+              "quote": "objects as IDs, such objects must implement the ``__toString()`` magic",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/limitations-and-known-issues.rst",
+              "quote": "can be converted to a string, either because they implement ``Stringable`` or because",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/src/AbstractQuery.php",
+              "quote": "will be run through the type conversion of this",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine/dbal.html",
+              "quote": "You can register custom mapping types through Symfony's configuration. They",
+              "package": "doctrine/doctrine-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-041 (a money amount is stored with its currency). No Laravel rule asks for a cast for other value objects.",
+          "status": "candidate"
+        },
+        {
+          "id": "SYM-131",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "An aggregate root that two users or processes can change at the same time **SHOULD** have a version property with `#[ORM\\Version]` and `#[ORM\\Column(type: 'integer')]` (`doctrine/orm` 2.9+), so the second save fails instead of overwriting the first. Doctrine checks and raises the version only when a mapped column of the root itself changes. When a rule of the aggregate covers its children, every method that changes a child also changes a mapped field of the root, such as a revision counter. A stored sum of the children is not enough, because a change of the children can leave it the same. Only Doctrine writes the version property. When a user edits a form, the form sends back the version it was rendered with and the repository compares it with `lock($order, LockMode::OPTIMISTIC, $version)`, because a fresh load does not see that someone else saved in between. Both conflicts become a product exception with status 409: the repository translates the one from `lock()`, and a middleware listed before `doctrine_transaction` translates the `OptimisticLockException` of the flush, which arrives without a `HandlerFailedException` around it. Not a violation: an aggregate that only one process writes, a root that every command locks with `LockMode::PESSIMISTIC_WRITE` while no form edit spans two requests, and a conflict that a Messenger worker does not translate, because the retry loads the aggregate again and can succeed. A message with a stale expected version fails on every retry.",
+          "applies_to": [
+            "aggregate roots",
+            "repositories",
+            "edit forms",
+            "Messenger middleware"
+          ],
+          "why": "so the second save fails instead of overwriting the first",
+          "detect": {
+            "signals": [
+              "#[ORM\\Version]",
+              "LockMode::",
+              "OptimisticLockException",
+              "#[ORM\\OneToMany"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Read each aggregate root and the commands that change it. A violation is a root that two users or processes can change, with neither `#[ORM\\Version]` nor a `LockMode::PESSIMISTIC_WRITE` in every command. On a versioned root a violation is: a method that changes a child and no mapped field of the root while a rule of the aggregate covers the children; code that writes the version property; an edit form or its command without the version the user saw; an `OptimisticLockException` that reaches the caller of a synchronous command untranslated. A conflict in a Messenger worker that is not translated is not reported, because the worker tries the message again. A search for `#[ORM\\Version]` finds the roots that have one, not the roots that miss it, and the code does not always show who writes at the same time. When it does not, the reviewer says so and reports nothing.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\ArrayCollection;\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private const int MAX_UNITS = 100;\n\n    #[ORM\\Id]\n    #[ORM\\Column(type: 'uuid')]\n    private Uuid $id;\n\n    // no #[ORM\\Version]: two writers that read the same lines both save, and the order can end with too many units\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', cascade: ['persist'], orphanRemoval: true)]\n    private Collection $lines;\n\n    private function __construct(Uuid $id)\n    {\n        $this->id = $id;\n        $this->lines = new ArrayCollection();\n    }\n\n    public static function place(Uuid $id): self\n    {\n        return new self($id);\n    }\n\n    public function addLine(string $sku, int $quantity): void\n    {\n        $this->lines->add(new OrderLine($this, $sku, $quantity));\n        $this->linesChanged();\n    }\n\n    public function changeQuantity(string $sku, int $quantity): void\n    {\n        foreach ($this->lines as $line) {\n            if ($line->sku() === $sku) {\n                $line->changeQuantity($quantity);\n            }\n        }\n        $this->linesChanged();\n    }\n\n    private function linesChanged(): void\n    {\n        $units = array_sum($this->lines->map(static fn (OrderLine $line): int => $line->units())->toArray());\n        if ($units > self::MAX_UNITS) {\n            throw new OrderHasTooManyUnits('The order has too many units.');\n        }\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'order_lines')]\nfinal class OrderLine\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    public function __construct(\n        #[ORM\\ManyToOne(targetEntity: Order::class, inversedBy: 'lines')]\n        #[ORM\\JoinColumn(nullable: false)]\n        private Order $order,\n        #[ORM\\Column]\n        private string $sku,\n        #[ORM\\Column]\n        private int $quantity,\n    ) {}\n\n    public function sku(): string\n    {\n        return $this->sku;\n    }\n\n    public function units(): int\n    {\n        return $this->quantity;\n    }\n\n    public function changeQuantity(int $quantity): void\n    {\n        $this->quantity = $quantity;\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\n#[WithHttpStatus(422)]\nfinal class OrderHasTooManyUnits extends OrderException {}\n\ninterface OrderRepository\n{\n    public function get(Uuid $id): Order;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class ChangeOrderQuantityCommand\n{\n    public function __construct(\n        public Uuid $orderId,\n        public string $sku,\n        public int $quantity,\n    ) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChangeOrderQuantityCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(ChangeOrderQuantityCommand $command): void\n    {\n        $this->orders\n            ->get($command->orderId) // the order as it is now, not as the user saw it in the form\n            ->changeQuantity($command->sku, $command->quantity);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Order\n    {\n        return $this->entityManager\n            ->createQuery('SELECT o, l FROM Billing\\Order\\Order o LEFT JOIN o.lines l WHERE o.id = :id')\n            ->setParameter('id', $id, 'uuid')\n            ->getOneOrNullResult() ?? throw new OrderNotFound('Order not found.');\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\ArrayCollection;\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    private const int MAX_UNITS = 100;\n\n    #[ORM\\Id]\n    #[ORM\\Column(type: 'uuid')]\n    private Uuid $id;\n\n    #[ORM\\Version]\n    #[ORM\\Column(type: 'integer')] // Doctrine needs the explicit type here\n    private int $version = 1; // only Doctrine writes it\n\n    // Doctrine raises the version only when a column of this row changes,\n    // so every method that changes a line changes this field too.\n    #[ORM\\Column]\n    private int $revision = 0;\n\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', cascade: ['persist'], orphanRemoval: true)]\n    private Collection $lines;\n\n    private function __construct(Uuid $id)\n    {\n        $this->id = $id;\n        $this->lines = new ArrayCollection();\n    }\n\n    public static function place(Uuid $id): self\n    {\n        return new self($id);\n    }\n\n    public function addLine(string $sku, int $quantity): void\n    {\n        $this->lines->add(new OrderLine($this, $sku, $quantity));\n        $this->linesChanged();\n    }\n\n    public function changeQuantity(string $sku, int $quantity): void\n    {\n        foreach ($this->lines as $line) {\n            if ($line->sku() === $sku) {\n                $line->changeQuantity($quantity);\n            }\n        }\n        $this->linesChanged();\n    }\n\n    private function linesChanged(): void\n    {\n        $units = array_sum($this->lines->map(static fn (OrderLine $line): int => $line->units())->toArray());\n        if ($units > self::MAX_UNITS) {\n            throw new OrderHasTooManyUnits('The order has too many units.');\n        }\n        ++$this->revision;\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'order_lines')]\nfinal class OrderLine\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    public function __construct(\n        #[ORM\\ManyToOne(targetEntity: Order::class, inversedBy: 'lines')]\n        #[ORM\\JoinColumn(nullable: false)]\n        private Order $order,\n        #[ORM\\Column]\n        private string $sku,\n        #[ORM\\Column]\n        private int $quantity,\n    ) {}\n\n    public function sku(): string\n    {\n        return $this->sku;\n    }\n\n    public function units(): int\n    {\n        return $this->quantity;\n    }\n\n    public function changeQuantity(int $quantity): void\n    {\n        $this->quantity = $quantity;\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\n#[WithHttpStatus(422)]\nfinal class OrderHasTooManyUnits extends OrderException {}\n\n#[WithHttpStatus(409)]\nfinal class OrderWasChanged extends OrderException {}\n\ninterface OrderRepository\n{\n    /** @throws OrderWasChanged when the stored version is not the one the user saw */\n    public function getAtVersion(Uuid $id, int $version): Order;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class ChangeOrderQuantityCommand\n{\n    public function __construct(\n        public Uuid $orderId,\n        public string $sku,\n        public int $quantity,\n        public int $expectedVersion, // the version the form was rendered with\n    ) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChangeOrderQuantityCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(ChangeOrderQuantityCommand $command): void\n    {\n        $this->orders\n            ->getAtVersion($command->orderId, $command->expectedVersion)\n            ->changeQuantity($command->sku, $command->quantity);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Billing\\Order\\OrderWasChanged;\nuse Doctrine\\DBAL\\LockMode;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Doctrine\\ORM\\OptimisticLockException;\nuse Symfony\\Component\\Messenger\\Envelope;\nuse Symfony\\Component\\Messenger\\Middleware\\MiddlewareInterface;\nuse Symfony\\Component\\Messenger\\Middleware\\StackInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function getAtVersion(Uuid $id, int $version): Order\n    {\n        $order = $this->entityManager\n            ->createQuery('SELECT o, l FROM Billing\\Order\\Order o LEFT JOIN o.lines l WHERE o.id = :id')\n            ->setParameter('id', $id, 'uuid')\n            ->getOneOrNullResult() ?? throw new OrderNotFound('Order not found.');\n\n        try {\n            $this->entityManager->lock($order, LockMode::OPTIMISTIC, $version); // compares, sends no query\n        } catch (OptimisticLockException $e) {\n            throw new OrderWasChanged('Someone else changed this order.', previous: $e);\n        }\n\n        return $order;\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}\n\n/** The flush runs in doctrine_transaction after the handler has returned, so its exception passes only here. */\nfinal readonly class TranslateOptimisticLock implements MiddlewareInterface\n{\n    public function handle(Envelope $envelope, StackInterface $stack): Envelope\n    {\n        try {\n            return $stack->next()->handle($envelope, $stack);\n        } catch (OptimisticLockException $e) {\n            if (!$e->getEntity() instanceof Order) {\n                throw $e;\n            }\n\n            throw new OrderWasChanged('Someone else changed this order.', previous: $e);\n        }\n    }\n}\n\n/* config/packages/messenger.yaml\nframework:\n    messenger:\n        buses:\n            command.bus:\n                middleware:\n                    - Billing\\Infrastructure\\TranslateOptimisticLock\n                    - doctrine_transaction\n*/"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/persisting-aggregates-with-eloquent-and-doctrine"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/attributes-reference.rst",
+              "quote": "Doctrine ORM provides support for mapping metadata using PHP attributes as of version 2.9.",
+              "package": "doctrine/orm 2.9+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/transactions-and-concurrency.rst",
+              "quote": "#[Version, Column(type: 'integer')]",
+              "package": "doctrine/orm 2.9+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/transactions-and-concurrency.rst",
+              "quote": "``EntityManager#flush()``, an ``OptimisticLockException`` is thrown",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/src/Persisters/Entity/BasicEntityPersister.php",
+              "quote": "$set[] = $versionColumn . ' = ' . $versionColumn . ' + 1';",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/transactions-and-concurrency.rst",
+              "quote": "Using optimistic locking correctly, you *have* to add the version",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/transactions-and-concurrency.rst",
+              "quote": "$em->lock($entity, LockMode::OPTIMISTIC, $expectedVersion);",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "$entityManager->flush();",
+              "package": "symfony/doctrine-bridge"
+            }
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "SYM-132",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A repository **SHOULD** load a whole aggregate, child collections included, in one query with a fetch join (`SELECT o, l FROM Billing\\Order\\Order o LEFT JOIN o.lines l WHERE o.id = :id`, `doctrine/orm`), so a rule of the aggregate sends no query of its own. It is a `LEFT JOIN`, because with `JOIN` a root without children is not found. The query has no condition on the children and no `setMaxResults()`, because Doctrine then treats a partly filled collection as loaded. The mapping itself stays lazy: `fetch: 'EAGER'` is banned by SYM-098. Not a violation: an aggregate without a child collection; further child collections that the same repository method loads with one fetch join query each, because joining several multiplies the rows (5 lines and 4 notes give 20); a root that is first locked with `LockMode::PESSIMISTIC_WRITE` (SYM-131), because PostgreSQL refuses that lock on a `LEFT JOIN`; and a list or report, which selects only its columns (SYM-099).",
+          "applies_to": [
+            "repositories"
+          ],
+          "why": "so a rule of the aggregate sends no query of its own",
+          "detect": {
+            "paths": [
+              "**/*Repository.php"
+            ],
+            "signals": [
+              "->find(",
+              "createQuery(",
+              "createQueryBuilder(",
+              "JOIN",
+              "setMaxResults("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Read each repository method that returns one aggregate root, next to the mapping of the root. When the root has a child collection (`#[ORM\\OneToMany]`), a violation is a load with `find()` or with a query that does not select the children, an inner `JOIN` to the children, a condition on the joined children, or `setMaxResults()` on that query. Not reported: a root without a child collection; a method that loads each further child collection with one fetch join query of its own; a `find()` that locks the root with `LockMode::PESSIMISTIC_WRITE` before the fetch join query; a query for a list or a report.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\ArrayCollection;\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\nenum OrderStatus: string\n{\n    case DRAFT = 'draft';\n    case CONFIRMED = 'confirmed';\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: 'uuid')]\n    private Uuid $id;\n\n    #[ORM\\Column(length: 20, enumType: OrderStatus::class)]\n    private OrderStatus $status = OrderStatus::DRAFT;\n\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', cascade: ['persist'], orphanRemoval: true)]\n    private Collection $lines;\n\n    private function __construct(Uuid $id)\n    {\n        $this->id = $id;\n        $this->lines = new ArrayCollection();\n    }\n\n    public static function draft(Uuid $id): self\n    {\n        return new self($id);\n    }\n\n    public function addLine(string $sku, int $quantity): void\n    {\n        $this->lines->add(new OrderLine($this, $sku, $quantity));\n    }\n\n    public function confirm(): void\n    {\n        $quantity = array_sum($this->lines->map(static fn (OrderLine $line): int => $line->quantity())->toArray());\n        if (0 === $quantity) {\n            throw new OrderIsEmpty('An order without lines cannot be confirmed.');\n        }\n        $this->status = OrderStatus::CONFIRMED;\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'order_lines')]\nfinal class OrderLine\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    public function __construct(\n        #[ORM\\ManyToOne(targetEntity: Order::class, inversedBy: 'lines')]\n        #[ORM\\JoinColumn(nullable: false)]\n        private Order $order,\n        #[ORM\\Column]\n        private string $sku,\n        #[ORM\\Column]\n        private int $quantity,\n    ) {}\n\n    public function quantity(): int\n    {\n        return $this->quantity;\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\n#[WithHttpStatus(422)]\nfinal class OrderIsEmpty extends OrderException {}\n\ninterface OrderRepository\n{\n    public function get(Uuid $id): Order;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class ConfirmOrderCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ConfirmOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(ConfirmOrderCommand $command): void\n    {\n        $this->orders->get($command->orderId)->confirm();\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Order\n    {\n        // one query here, and a second one when confirm() reads the lines\n        return $this->entityManager->find(Order::class, $id) ?? throw new OrderNotFound('Order not found.');\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\ArrayCollection;\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\nenum OrderStatus: string\n{\n    case DRAFT = 'draft';\n    case CONFIRMED = 'confirmed';\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'orders')]\nfinal class Order\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: 'uuid')]\n    private Uuid $id;\n\n    #[ORM\\Column(length: 20, enumType: OrderStatus::class)]\n    private OrderStatus $status = OrderStatus::DRAFT;\n\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', cascade: ['persist'], orphanRemoval: true)]\n    private Collection $lines;\n\n    private function __construct(Uuid $id)\n    {\n        $this->id = $id;\n        $this->lines = new ArrayCollection();\n    }\n\n    public static function draft(Uuid $id): self\n    {\n        return new self($id);\n    }\n\n    public function addLine(string $sku, int $quantity): void\n    {\n        $this->lines->add(new OrderLine($this, $sku, $quantity));\n    }\n\n    public function confirm(): void\n    {\n        $quantity = array_sum($this->lines->map(static fn (OrderLine $line): int => $line->quantity())->toArray());\n        if (0 === $quantity) {\n            throw new OrderIsEmpty('An order without lines cannot be confirmed.');\n        }\n        $this->status = OrderStatus::CONFIRMED;\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\Table(name: 'order_lines')]\nfinal class OrderLine\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n\n    public function __construct(\n        #[ORM\\ManyToOne(targetEntity: Order::class, inversedBy: 'lines')]\n        #[ORM\\JoinColumn(nullable: false)]\n        private Order $order,\n        #[ORM\\Column]\n        private string $sku,\n        #[ORM\\Column]\n        private int $quantity,\n    ) {}\n\n    public function quantity(): int\n    {\n        return $this->quantity;\n    }\n}\n\nabstract class OrderException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFound extends OrderException {}\n\n#[WithHttpStatus(422)]\nfinal class OrderIsEmpty extends OrderException {}\n\ninterface OrderRepository\n{\n    public function get(Uuid $id): Order;\n\n    public function add(Order $order): void;\n}\n\nfinal readonly class ConfirmOrderCommand\n{\n    public function __construct(public Uuid $orderId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ConfirmOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(ConfirmOrderCommand $command): void\n    {\n        $this->orders->get($command->orderId)->confirm();\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Order;\nuse Billing\\Order\\OrderNotFound;\nuse Billing\\Order\\OrderRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineOrderRepository implements OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Order\n    {\n        // LEFT JOIN: with JOIN an order without lines is not found.\n        // No condition on l: the collection would hold a part of the lines and count as loaded.\n        return $this->entityManager\n            ->createQuery('SELECT o, l FROM Billing\\Order\\Order o LEFT JOIN o.lines l WHERE o.id = :id')\n            ->setParameter('id', $id, 'uuid')\n            ->getOneOrNullResult() ?? throw new OrderNotFound('Order not found.');\n    }\n\n    public function add(Order $order): void\n    {\n        $this->entityManager->persist($order);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/persisting-aggregates-with-eloquent-and-doctrine"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "not need to lazy load the association with another query.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "affect the performance of your application. **Fetch Joins** are the",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "If your query contains a fetch-joined collection",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "rows, however in the case of fetch-joined collections one root",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "The cited lesson maps the collection with `fetch: 'EAGER'`. This rule asks for a fetch join instead, so that it agrees with SYM-098.",
+          "status": "candidate"
         }
       ]
     }
