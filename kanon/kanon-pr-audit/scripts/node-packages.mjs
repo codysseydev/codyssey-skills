@@ -371,6 +371,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const families = Object.fromEntries(FRAMEWORK_FAMILIES[fw].map((family) => [family, []]));
   const uncovered = new Map(pack.filter((f) => !f.hasRules).map((f) => [f.family, []]));
   const vueFiles = [];
+  const candidateOnly = []; // changed files that no active family reads, and that only families without an active rule match
   const leftToPhp = [];
   const unread = new Map(); // package folder -> { kind, files } of the changed files that no Vue or Nuxt run reads
   const outsideCode = [];
@@ -467,12 +468,17 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     }
     if (fw === 'node' && globToRegExp(VUE_FILES).test(file)) vueInLibraries.push(file);
     if (found.kind === fw && fw !== 'node' && !found.root) {
+      const readByRun = reached;
+      let matchedCandidate = false;
       for (const { family, globs, hasRules } of pack) {
         if (hasRules || !globs.some((glob) => globToRegExp(glob).test(inPackage))) continue;
         uncovered.get(family).push(file);
+        matchedCandidate = true;
         reached = true;
       }
+      // A .vue file has its own sentence below.
       if (globToRegExp(VUE_FILES).test(file)) vueFiles.push(file);
+      else if (matchedCandidate && !readByRun) candidateOnly.push(file);
     }
     if (!reached) (fw !== 'node' && phpRoot ? leftToPhp : unreviewed).push(file);
   }
@@ -522,8 +528,9 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
   if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${spans(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(idleNote(idle));
-  // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line. The notes of a
-  // Vue or Nuxt run keep one short form whatever the change: the files of each family are in plan.json, not in a note.
+  // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line. The note on the
+  // families without an active rule stays short whatever the change: the files of each family are in plan.json, and a note
+  // names at most ten of the files that no active family reads.
   const noRules = pack.filter((f) => !f.hasRules);
   const notRead = Object.fromEntries([...unread].map(([dir, v]) => [dir, v]));
   if (fw === 'node' && vueInLibraries.length > 0) {
@@ -539,6 +546,8 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (coreOnly.length > 0 && trial.length > 0) sentence = ` Of the active rules, only those of core cover the script and the template of ${coreOnly.length} changed .vue ${plural(coreOnly.length, 'file', 'files')}: ${capNames(coreOnly, nameSpan)}.`;
     else if (coreOnly.length > 0) sentence = ` The script and the template of ${coreOnly.length} changed .vue ${plural(coreOnly.length, 'file was', 'files were')} read by core only: ${capNames(coreOnly, nameSpan)}.`;
     else if (vueFiles.length > 0) sentence = ` The TypeScript rules do not read the script of ${vueFiles.length} changed .vue ${plural(vueFiles.length, 'file', 'files')}: ${capNames(vueFiles, nameSpan)}.`;
+    // The other files of a family without an active rule: no run reads them, and they are in no other note.
+    if (candidateOnly.length > 0) sentence += ` No active rule covers ${count(candidateOnly.length)}: ${capNames(candidateOnly, nameSpan)}.`;
     notes.push(`Not covered: the ${RUN_NAMES[fw]} rules of ${noRules.length} of ${pack.length} families, which hold no active rule yet.${sentence}`);
   }
   if (trial.length > 0 && audited.length > 0) {
