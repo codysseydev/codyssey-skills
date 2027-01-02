@@ -5,7 +5,6 @@
     "nuxt.config.*",
     ".nuxtrc",
     ".nuxtignore",
-    ".gitignore",
     "tsconfig.json",
     "package.json",
     "app/**",
@@ -48,7 +47,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Each kind of code has one folder.",
-          "rule": "Code of the Vue app is in `app/` (`pages/`, `components/`, `composables/`, `layouts/`, `middleware/`, `plugins/`, `utils/`, `assets/`, `app.vue`, `error.vue`, `app.config.ts`), and so are stores (`app/stores/`) and other folders of app code that the project adds. Server code is in `server/`, code that both sides use is in `shared/`, files served as they are go in `public/`, local modules in `modules/`, layers in `layers/` and tests in `test/`. A module adds features to the build, and a layer is a Nuxt project that this project builds on. The app folders do not sit at the project root. An app with no server code needs no `server/`. What belongs in `server/`, and what `shared/` may import, is set by the server rules of this pack. **MUST**.",
+          "rule": "Code of the Vue app is in `app/` (`pages/`, `components/`, `composables/`, `layouts/`, `middleware/`, `plugins/`, `utils/`, `assets/`, `app.vue`, `error.vue`, `app.config.ts`), and so are stores (`app/stores/`) and other folders of app code that the project adds. Server code is in `server/`, code that both sides use is in `shared/`, files served as they are go in `public/`, local modules in `modules/`, layers in `layers/` and tests in `test/`. A test outside `test/` is a finding of this rule; the folder inside `test/` and the ending of the file name are set by NUXTTOOL-010 and NUXTTOOL-011. A module adds features to the build, and a layer is a Nuxt project that this project builds on. The app folders do not sit at the project root. An app with no server code needs no `server/`. What belongs in `server/`, and what `shared/` may import, is set by the server rules of this pack. **MUST**.",
           "why": "Nuxt gives a file its meaning by its folder: a `.vue` file in `app/pages/` is a route, and a file in `public/` is served to everyone. With one place per kind, the path tells a reader where a file runs, for example `server/utils/price.ts` on the server and `app/utils/price.ts` in the app. The docs also allow test files next to the code; this pack picks `test/`.",
           "checks": [
             {
@@ -115,12 +114,12 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Framework functions are used without an import.",
-          "rule": "An auto-import is a name that a file uses with no `import` line; Nuxt adds the import when it builds. Code in `app/` uses it for the functions of Vue and Nuxt (`ref`, `computed`, `useFetch`, `navigateTo`) and for the functions an installed npm module registers, such as `defineStore` of Pinia. One kind of function is an exception: a module can register a whole folder with `addImportsDir`, and under the `imports.scan: false` of NUXT-005 Nuxt does not auto-import what is in it. Such a function is imported by its path in the package, `import { useKit } from 'some-module/dist/runtime/app/composables/useKit'`. This works only when the `exports` field of the package does not close that path; for a package that closes it, no working import is known. A file that Nuxt does not build, such as a plain unit test, imports the functions of Vue and Nuxt too. Types are always imported (TSTOOL-011 sets `import type`). Where the handler functions in `server/` come from is decided by the server rules of this pack. **SHOULD**.",
+          "rule": "An auto-import is a name that a file uses with no `import` line; Nuxt adds the import when it builds. Code in `app/` uses it for the functions of Vue and Nuxt (`ref`, `computed`, `useFetch`, `navigateTo`) and for the functions an installed npm module registers, such as `defineStore` of Pinia. One kind of function is an exception: a module can register a whole folder with `addImportsDir`, and under the `imports.scan: false` of NUXT-005 Nuxt does not auto-import what is in it. Such a function is imported by its path in the package, `import { useKit } from 'some-module/dist/runtime/app/composables/useKit'`. This works only when the `exports` field of the package does not close that path; for a package that closes it, no working import is known. A file that runs without Nuxt imports the functions of Vue that it uses: a test in `test/unit/`, and the plain function it tests (NUXTTOOL-010). Types are always imported (TSTOOL-011 sets `import type`). Where the handler functions in `server/` come from is decided by the server rules of this pack. **SHOULD**.",
           "why": "these names mean the same in every Nuxt app, so an import line adds no information. A name that belongs to the project does, and NUXT-004 covers it. With `imports.scan: false` (NUXT-005) the Vue and Nuxt functions and `defineStore` stayed available. The config reference says that imports from modules stay as well. In Nuxt 4.7.1 that was not so for a folder registered with `addImportsDir`: its function was TS2304 with no import and TS2305 from `#imports`. In two planted packages the path import passed the typecheck and the build where `exports` left the path open, and failed both where it did not.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for an import of a Vue or Nuxt function in `app/`. Such an import works, so no tool reports it.",
+              "coverage": "no deterministic check: a reviewer looks for an import of a Vue or Nuxt function in `app/` that no test in `test/unit/` needs. Such an import works, so no tool reports it.",
               "status": "draft"
             }
           ],
@@ -140,7 +139,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Project code is imported explicitly, by its path.",
-          "rule": "A file imports every composable, util, store and type of the project, and everything from `shared/`, by the alias path of the file: `import { useCart } from '~/composables/useCart'` and `import { formatPrice } from '#shared/utils/formatPrice'`. `~` is the alias of the app folder. A file in the same folder may be imported with `./`. What a local module in `modules/` offers is project code too, as in `import { useStock } from '~~/modules/stock/runtime/app/useStock'` (`~~` is the project root). Project code is not imported from `#imports`, the alias that lists every auto-import. Files inside a layer use the paths of NUXT-016 and NUXT-017, also for the `shared/` folder of the layer, because `#shared/` is the one of the root project. Functions in `server/utils/` stay auto-imported in `server/` under the setting of NUXT-005, and the server rules decide on them. **MUST**.",
+          "rule": "A file imports every composable, util, store and type of the project, and everything from `shared/`, by the alias path of the file: `import { useCart } from '~/composables/useCart'` and `import { formatPrice } from '#shared/utils/formatPrice'`. `~` is the alias of the app folder. A file in the same folder may be imported with `./`. A test in `test/` may use a relative path, as the examples of NUXTTOOL-010 do, because the `unit` project of NUXTTOOL-009 has no aliases. What a local module in `modules/` offers is project code too, as in `import { useStock } from '~~/modules/stock/runtime/app/useStock'` (`~~` is the project root). Project code is not imported from `#imports`, the alias that lists every auto-import. Files inside a layer use the paths of NUXT-016 and NUXT-017, also for the `shared/` folder of the layer, because `#shared/` is the one of the root project. Functions in `server/utils/` stay auto-imported in `server/` under the setting of NUXT-005, and the server rules decide on them. **MUST**.",
           "why": "an import line shows which part of the app a file depends on, and a lint rule can read it. A name with no import hides that: `useCart()` can come from the app, a layer or a module. The Nuxt docs take the other way: there, project code is auto-imported and an explicit import goes through `#imports` (row C14 of the index). Row C15 accepts auto-imports in a flat folder, which this rule does not; it agrees that one composable imports another directly.",
           "checks": [
             {
@@ -322,8 +321,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "The pages folder holds only pages.",
-          "rule": "`app/pages/` does not hold a helper, a component that only one page uses, or a test. They go to `app/utils/`, `app/components/` and `test/`. A named view (`child@sidebar.vue`, which fills a second slot of the page `child.vue`) belongs to its page and stays. A page file is named as its address, in lowercase kebab-case: `app/pages/order-history.vue` for `/order-history`. The forms that Nuxt reads stay as they are: `index.vue`, `[id].vue`, `[...slug].vue`, a `(group)/` folder and `child@sidebar.vue`. A parameter name inside brackets keeps the casing of a variable, as in `[userId].vue`. **MUST NOT** for what the folder holds; **SHOULD** for the name of a page file.",
-          "why": "Nuxt makes a route from each page file, and a `.ts` file counts as one. In planted cases `pages/users/UserTable.vue` answered at `/users/UserTable`, and `pages/users/helpers.ts` became the route `/users/helpers`, which answers with a 500. The build passed both times. Nuxt skips `*.test.ts` and `*.spec.ts` files there, so a test does no harm, but NUXT-001 gives it a place. The address is the file name as it is written: a planted `OrderList.vue` answered at `/OrderList`, and `/order-list` was a 404.",
+          "rule": "`app/pages/` does not hold a helper or a component that only one page uses. They go to `app/utils/` and `app/components/`. A test in this folder is a finding of NUXT-001. A named view (`child@sidebar.vue`, which fills a second slot of the page `child.vue`) belongs to its page and stays. A page file is named as its address, in lowercase kebab-case: `app/pages/order-history.vue` for `/order-history`. The forms that Nuxt reads stay as they are: `index.vue`, `[id].vue`, `[...slug].vue`, a `(group)/` folder and `child@sidebar.vue`. A parameter name inside brackets keeps the casing of a variable, as in `[userId].vue`. **MUST NOT** for what the folder holds; **SHOULD** for the name of a page file.",
+          "why": "Nuxt makes a route from each page file, and a `.ts` file counts as one. In planted cases `pages/users/UserTable.vue` answered at `/users/UserTable`, and `pages/users/helpers.ts` became the route `/users/helpers`, which answers with a 500. The build passed both times. Nuxt skips `*.test.ts` and `*.spec.ts` files there, so a test makes no route. The address is the file name as it is written: a planted `OrderList.vue` answered at `/OrderList`, and `/order-list` was a 404.",
           "detect": {
             "paths": [
               "app/pages/**",
@@ -333,7 +332,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "`git ls-files -co --exclude-standard -- 'app/pages/*' 'layers/*/app/pages/*' | grep -vE '\\.vue$'` prints each file that is not a `.vue` file, and the same list piped to `grep -E '/pages/(.*/)?components/'` prints the files in a `components` folder. A page whose address has the segment `components` is a false alarm. It does not tell a helper component elsewhere in the folder from a page. Ran on a planted fault and on a correct tree.",
+              "coverage": "`git ls-files -co --exclude-standard -- 'app/pages/*' 'layers/*/app/pages/*' | grep -vE '\\.vue$'` prints each file that is not a `.vue` file (a test among them is a finding of NUXT-001), and the same list piped to `grep -E '/pages/(.*/)?components/'` prints the files in a `components` folder. A page whose address has the segment `components` is a false alarm. It does not tell a helper component elsewhere in the folder from a page. Ran on a planted fault and on a correct tree.",
               "status": "verified"
             },
             {
@@ -756,25 +755,24 @@
           "family": "nuxt-structure",
           "scope": "nuxt",
           "keyword": "MUST NOT",
-          "title": "Generated folders are not edited, committed or imported by path.",
-          "rule": "`.nuxt/` (written by `nuxt dev`, `nuxt prepare` and `nuxt build`) and `.output/` (the production build) are in `.gitignore`. Nobody edits a file in them, and no import has a path into them, such as `../.nuxt/imports`. An alias that Nuxt documents, such as `#components`, is fine. **MUST NOT**.",
-          "why": "Nuxt writes both folders again, so an edit is lost at the next run, and a committed copy differs from what the next build makes.",
+          "title": "Generated folders are not edited or imported by path.",
+          "rule": "Nobody edits a file in `.nuxt/` (written by `nuxt dev`, `nuxt prepare` and `nuxt build`) or in `.output/` (the production build), and no import has a path into them, such as `../.nuxt/imports`. An alias that Nuxt documents, such as `#components`, is fine. NUXTTOOL-003 keeps the folders in `.gitignore` and out of the repository. **MUST NOT**.",
+          "why": "Nuxt writes both folders again, so an edit is lost at the next run. An import by path depends on the names that Nuxt gives its generated files, and an alias does not.",
           "checks": [
-            {
-              "tool": "grep",
-              "coverage": "`git ls-files -- .nuxt .output` prints each committed file of the two folders. Ran on a planted fault and on a correct tree.",
-              "status": "verified"
-            },
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `no-restricted-imports` with the pattern `(^|/)\\.nuxt/` (Oxlint 1.99.0). It reports `../.nuxt/types/x` and `~~/.nuxt/imports`, in `.ts` files and in the script of `.vue` files, and is silent on `#build` and `#imports`. It does not see an edit. The rule has one set of options per file, so the pattern goes in the same list as the ones of NUXT-016, and an `overrides` entry that sets the rule repeats it. Ran on planted faults and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check for an edit: the folders are ignored, so it is in no diff. A reviewer asks where a change belongs, such as `nuxt.config.ts`, when somebody describes an edit there.",
               "status": "draft"
             }
           ],
           "sources": [
             "https://nuxt.com/docs/4.x/directory-structure/nuxt (Nuxt docs, .nuxt, read 2027-01-01)",
-            "https://nuxt.com/docs/4.x/directory-structure/output (Nuxt docs, .output, read 2027-01-01)",
-            "https://nuxt.com/docs/4.x/directory-structure/gitignore (Nuxt docs, .gitignore, read 2027-01-01)"
+            "https://nuxt.com/docs/4.x/directory-structure/output (Nuxt docs, .output, read 2027-01-01)"
           ],
           "tags": [
             "generated-config"
@@ -787,7 +785,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A project setting lives in nuxt.config.ts, and the small config files are tracked.",
-          "rule": "A setting is in `nuxt.config.ts` and not a second time in `.nuxtrc`, a file of `key=value` lines. When `.nuxtrc` or `.nuxtignore` (a list of files that the build skips) exists in the project, it is committed. Patterns in `.nuxtignore` start at the project root: `app/pages/draft.vue`. The `setups` lines that Nuxt writes into `.nuxtrc` stay as they are. **SHOULD**.",
+          "rule": "A setting is in `nuxt.config.ts` and not a second time in `.nuxtrc`, a file of `key=value` lines. When `.nuxtrc` or `.nuxtignore` (a list of files that the build skips) exists in the project, it is committed. In an app with `@nuxt/test-utils`, which writes `.nuxtrc` itself, a `.nuxtrc` that is not committed is a finding of NUXTTOOL-009 and not of this rule. Patterns in `.nuxtignore` start at the project root: `app/pages/draft.vue`. The `setups` lines that Nuxt writes into `.nuxtrc` stay as they are. **SHOULD**.",
           "why": "when a key is in both files, `nuxt.config.ts` wins, so the line in `.nuxtrc` has no effect; lists are joined instead. A file that is not committed makes two machines build two apps: a local `ssr=false` turns server rendering off for one developer only. In a planted case a pattern that began with `pages/`, without `app/`, ignored nothing.",
           "detect": {
             "paths": [
@@ -821,9 +819,9 @@
           "family": "nuxt-structure",
           "scope": "nuxt",
           "keyword": "MUST NOT",
-          "title": "The root tsconfig.json is not edited.",
-          "rule": "The root `tsconfig.json` keeps the content that `npm create nuxt` writes: an empty `files` list and `references` to the four generated files in `.nuxt/`. It gets no `compilerOptions`, `include` or `extends`. Options go under `typescript` in `nuxt.config.ts`, for example `typescript.tsConfig.compilerOptions`. In a Nuxt app TS-001 and TS-013 are met through `typescript` in `nuxt.config.ts` and the four generated files, not in this file. Nuxt 4.7.1 already turns `strict` on in all four, so the config does not switch it off. Which of the extra flags to set is the matter of the tooling rules of this pack. **MUST NOT**.",
-          "why": "the file only points to the real ones. In planted cases `compilerOptions` was ignored: `noUnusedLocals` reported nothing. An `include` was worse: `nuxt typecheck` stopped with a message about the config and did not report a type error in a page. The same options in `nuxt.config.ts` worked. They also worked with `extends` to `.nuxt/tsconfig.json` in place of the references, but the docs call that generated file legacy and plan to remove it.",
+          "title": "The root tsconfig.json is not pointed at source folders.",
+          "rule": "The root `tsconfig.json` gets no `include`, so it is not pointed at source folders such as `app/` or `scripts/`. NUXTTOOL-004 sets the rest of the file: the empty `files` list, the `references` and no `compilerOptions`. NUXTTOOL-008 says where a folder that Nuxt leaves out is included, which is in `nuxt.config.ts`. **MUST NOT**.",
+          "why": "the file only points to the generated configs, and those name the folders. In a planted case an `include` stopped `nuxt typecheck` with a message about the config, and a type error in a page was not reported.",
           "detect": {
             "paths": [
               "tsconfig.json"
@@ -832,12 +830,12 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "`grep -nE '\"(compilerOptions|include|extends)\"[[:space:]]*:' tsconfig.json` prints each added key. Ran on a planted fault and on a correct tree.",
+              "coverage": "`grep -nE '\"include\"[[:space:]]*:' tsconfig.json` prints the key. Ran on a planted fault and on a correct tree.",
               "status": "verified"
             },
             {
               "tool": "nuxt typecheck",
-              "coverage": "`nuxt typecheck` (nuxt 4.7.1, vue-tsc 3.4.5, TypeScript 6.0.3) exits 2 with its own message when `include` is added. It is silent when `compilerOptions` is added.",
+              "coverage": "`nuxt typecheck` (nuxt 4.7.1, vue-tsc 3.4.5, TypeScript 6.0.3) exits 2 with its own message when `include` is added.",
               "status": "verified"
             }
           ],

@@ -3,7 +3,6 @@ paths:
   - 'nuxt.config.*'
   - '.nuxtrc'
   - '.nuxtignore'
-  - '.gitignore'
   - 'tsconfig.json'
   - 'package.json'
   - 'app/**'
