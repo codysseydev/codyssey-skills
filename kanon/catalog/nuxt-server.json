@@ -616,8 +616,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "The app and the server do not import each other.",
-          "rule": "Code in `app/` imports nothing from `server/`, and code in `server/` imports nothing from `app/`. Type imports are included. Code in `app/` also does not use a name from `server/utils/` without an import. The app gets its data from the server with a request, and a type that both sides need goes in `shared/types/` (`NUXTSRV-020`). **MUST NOT**.",
-          "why": "the two folders are built into separate bundles, and Nuxt stops only part of the imports between them: the build refuses a page that imports a handler from `server/api/`. Two cases passed the typecheck and the build on Nuxt 4.7.1. A page that imported `~~/server/utils/thing` (`~~` is the project root) had that server code in the browser bundle. A page that called a function of `server/utils/` with no import worked while the server rendered it, and broke in the browser, where the function is not defined.",
+          "rule": "Code in `app/` imports nothing from `server/`, and code in `server/` imports nothing from `app/`. Type imports are included. One file is exempt: the one that creates a tRPC client imports the router type from `server/` with `import type`, and nothing else from there. A tRPC procedure whose output depends on a declaration in `server/` has an output type in `shared/types/`. Code in `app/` also does not use a name from `server/utils/` without an import. The app gets its data from the server with a request, and a type that both sides need goes in `shared/types/` (`NUXTSRV-020`). **MUST NOT**.",
+          "why": "the two folders are built into separate bundles, and Nuxt stops only part of the imports between them: the build refuses a page that imports a handler from `server/api/`. Three cases passed the typecheck and the build on Nuxt 4.7.1. A page that imported `~~/server/utils/thing` (`~~` is the project root) had that server code in the browser bundle. So did an inline `import { type X }` from a server file: the top-level code of that file was in the browser bundle. A page that called a function of `server/utils/` with no import worked while the server rendered it, and broke in the browser, where the function is not defined. `import type` leaves no code behind, but the types can go wrong. A type that depends on a declaration in `server/` became `any` in the app, and a wrong field was not reported. A server file that imported a type from an app file with auto-imports failed the typecheck (TS2304). The Nuxt docs say that shared types belong in `shared/types/` also when only the type is imported. tRPC builds its client from the router type, so a second copy by hand would remove what it is for.",
           "tags": [
             "shared-boundary"
           ],
@@ -632,7 +632,7 @@
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "Oxlint `no-restricted-imports` with path patterns, in one `overrides` entry for `server/**` (the aliases and relative paths into `app/`) and one for `app/**` (those into `server/`). It reports alias, relative and type imports and `import()`, also in the script of a `.vue` file. It misses `require()`, the type form `type G = import('...')`, and a name from `server/utils/` that a page uses with no import. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
+              "coverage": "Oxlint `no-restricted-imports` with path patterns, in one `overrides` entry for `server/**` (the aliases and relative paths into `app/`) and one for `app/**` (those into `server/`). It reports alias, relative and type imports and `import()`, also in the script of a `.vue` file. It misses `require()`, the type form `type G = import('...')`, and a name from `server/utils/` that a page uses with no import. For the file of the tRPC client, a later `overrides` entry repeats the pattern list with `allowTypeImports: true`. It reports a value import and a bare import of the router, and it accepts `import type` from any server file, not only of the router type. `typescript/no-import-type-side-effects` for `app/**` reports the inline form `import { type X }`, also in that file. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
               "status": "draft"
             },
             {
@@ -642,7 +642,8 @@
             }
           ],
           "sources": [
-            "https://nuxt.com/docs/4.x/directory-structure/server"
+            "https://nuxt.com/docs/4.x/directory-structure/server",
+            "https://nuxt.com/docs/4.x/directory-structure/shared"
           ],
           "status": "candidate"
         },
@@ -653,7 +654,7 @@
           "keyword": "MUST NOT",
           "title": "Shared code imports no Vue, Nuxt or Nitro code.",
           "rule": "Code in `shared/` imports no Vue, Nuxt or Nitro code, and type imports are included: no package of Vue, Nuxt or Nitro, such as `vue`, `@vue/*`, `nuxt/app`, `h3` or `nitropack`, nothing from `#imports` or `#app`, and nothing from `app/` or `server/`. It also uses no auto-imported name of a framework, such as `useState`, without an import. **MUST NOT**.",
-          "why": "a file in `shared/` runs in the browser and in Nitro, so it can rely only on what both have. Nuxt stops part of this. Tried on Nuxt 4.7.1: imports of `vue`, of `h3` and of `~~/server/utils/thing` passed the typecheck and the build, and through the last one a page used server code. With `useState` and no import the build passed as well, and the page and the route answered 500.",
+          "why": "a file in `shared/` runs in the browser and in Nitro, so it can rely only on what both have. Nuxt stops part of this. Tried on Nuxt 4.7.1: imports of `vue`, of `h3` and of `~~/server/utils/thing` passed the typecheck and the build, and through the last one a page used server code. With `useState` and no import the build passed as well, and the page and the route answered 500. A type that `shared/` re-exported from a `server/` file with auto-imports failed the typecheck (TS2304). For a plain type of `h3` or `vue` no harm was found. That part of the rule is a choice of this pack, so that `shared/` depends on no framework.",
           "tags": [
             "shared-boundary"
           ],
