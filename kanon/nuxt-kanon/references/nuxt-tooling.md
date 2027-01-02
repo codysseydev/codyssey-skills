@@ -7,12 +7,17 @@ paths:
   - 'tsconfig*.json'
   - 'vitest.config.*'
   - 'playwright.config.*'
+  - '.oxlintrc.json'
+  - '.oxfmtrc.json'
+  - 'eslint.config.*'
+  - 'knip.json'
   - 'test/**'
   - '.github/**'
   - 'pnpm-workspace.yaml'
   - 'pnpm-lock.yaml'
   - '.nvmrc'
   - 'scripts/**'
+  - 'Dockerfile'
 ---
 
 <!-- Generated from kanon/catalog/nuxt-tooling.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

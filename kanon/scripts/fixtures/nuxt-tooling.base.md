@@ -7,12 +7,17 @@ paths:
   - 'tsconfig*.json'
   - 'vitest.config.*'
   - 'playwright.config.*'
+  - '.oxlintrc.json'
+  - '.oxfmtrc.json'
+  - 'eslint.config.*'
+  - 'knip.json'
   - 'test/**'
   - '.github/**'
   - 'pnpm-workspace.yaml'
   - 'pnpm-lock.yaml'
   - '.nvmrc'
   - 'scripts/**'
+  - 'Dockerfile'
 ---
 
 # Nuxt tooling
