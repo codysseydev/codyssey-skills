@@ -1,7 +1,7 @@
 // The Oxlint target of kanon-compile: a check's `rules` spec becomes an `.oxlintrc.json` fragment, and `prove` runs
 // a pinned Oxlint on the entry's examples.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -34,6 +34,13 @@ const validRule = (value) => SEVERITIES.has(severityOf(value)) && (!Array.isArra
 // The npm package a JS plugin specifier loads from: a scoped specifier is its first two path segments, any other its
 // first one (`vite-plus/oxlint-plugin` is in `vite-plus`).
 export const packageOfSpecifier = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
+
+// Node resolves an import as a URL, in which `%2e%2e` and a backslash leave the package too, so only plain segments pass.
+const isSpecifier = (specifier) => {
+  const name = packageOfSpecifier(specifier);
+  const rest = specifier.slice(name.length);
+  return PACKAGE_NAME.test(name) && /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)*$/.test(rest);
+};
 
 // The spec file's `packages`: the exact version of every extra npm package a check needs next to Oxlint (a JS plugin,
 // or oxlint-tsgolint for type-aware rules).
@@ -145,7 +152,7 @@ export function checkOxlintSpec(spec, catalog, specFile) {
             for (const specifier of value.jsPlugins) {
               const name = packageOfSpecifier(specifier);
               if (!Object.hasOwn(packages, name)) own.push(`${id}: jsPlugins ${specifier} needs the package ${name} in "packages" of ${specFile}`);
-              else if (specifier.split('/').some((part) => ['', '.', '..'].includes(part))) own.push(`${id}: jsPlugins ${specifier} has an empty, . or .. segment, so it can leave the package`);
+              else if (!isSpecifier(specifier)) own.push(`${id}: jsPlugins ${specifier} must be a package name and then segments of letters, digits, ".", "_" and "-", none of them . or .., or it can leave the package`);
             }
           }
         }
@@ -482,12 +489,15 @@ if (statSync(file).isFile()) process.stdout.write(file);
 const pluginFiles = new Map();
 
 // The file of a JS plugin in the install folder. Oxlint resolves it as `import` does, and also finds a path without its extension,
-// as `require` does. Throws what `require` says when neither finds it.
+// as `require` does. Throws what `require` says when neither finds it, and when the file is not one of the package.
 function pluginFile(specifier, dir) {
   const key = JSON.stringify([dir, specifier]);
   if (!pluginFiles.has(key)) {
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', IMPORTED_FILE, '--', specifier], { encoding: 'utf8', cwd: dir, timeout: TOOL_TIMEOUT_MS });
-    pluginFiles.set(key, run.status === 0 && run.stdout !== '' ? run.stdout : createRequire(path.join(dir, 'package.json')).resolve(specifier));
+    const file = run.status === 0 && run.stdout !== '' ? run.stdout : createRequire(path.join(dir, 'package.json')).resolve(specifier);
+    const name = packageOfSpecifier(specifier);
+    if (!realpathSync(file).startsWith(`${realpathSync(path.join(dir, 'node_modules', name))}${path.sep}`)) throw new Error(`it leads to a file outside the package ${name}`);
+    pluginFiles.set(key, file);
   }
   return pluginFiles.get(key);
 }

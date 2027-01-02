@@ -1,7 +1,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2581,9 +2581,13 @@ test('spec check: a package name that npm would read as a flag, a URL or a path 
   for (const name of ['zod', 'oxlint-tsgolint', '@nestjs/common', '@types/node', 'vite-plus', 'socket.io', 'a_b', '7zip-bin']) {
     for (const check of checks) assert.deepEqual(check(named(name), empty, 'x.json'), [], name);
   }
+  const shape = 'must be a package name and then segments of letters, digits, ".", "_" and "-", none of them . or .., or it can leave the package';
   const plugin = (specifier, packages) => checkOxlintSpec({ packages, entries: { 'N-001': { rules: { 'a/b': 'error' }, jsPlugins: [specifier] } } }, oxCatalog(['N-001']), 'x.json');
-  assert.deepEqual(plugin('./x.js', { '.': '1.0.0' }), ['x.json: package "." is not an npm package name such as zod or @nestjs/common', 'N-001: jsPlugins ./x.js has an empty, . or .. segment, so it can leave the package']);
-  assert.deepEqual(plugin('zod/../../x.js', { zod: '4.0.0' }), ['N-001: jsPlugins zod/../../x.js has an empty, . or .. segment, so it can leave the package']);
+  assert.deepEqual(plugin('./x.js', { '.': '1.0.0' }), ['x.json: package "." is not an npm package name such as zod or @nestjs/common', `N-001: jsPlugins ./x.js ${shape}`]);
+  for (const rest of ['../../x.js', '%2e%2e/%2E./x.js', '..\\..\\x.js', 'a\\b.js', '.', '..', '', 'a//b.js', 'a b.js', 'a.js?x', 'a.js#x', 'caf\u00e9.js']) {
+    assert.deepEqual(plugin(`zod/${rest}`, { zod: '4.0.0' }), [`N-001: jsPlugins zod/${rest} ${shape}`]);
+  }
+  for (const rest of ['', '/v4', '/lib/rules.v2/index_a-b.cjs', '/.hidden/..a']) assert.deepEqual(plugin(`zod${rest}`, { zod: '4.0.0' }), [], rest);
 
   const bin = mkdtempSync(path.join(tmpdir(), 'kanon-compile-npm-'));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
@@ -5062,6 +5066,31 @@ test('Node proofs: a JS plugin is the file that Oxlint itself would load, and on
   const other = proveWith(name, [{ id: 'P-002', spec: specOf('kanon-compile-test-gone'), text: 'P-002: r.' }]);
   assert.deepEqual([other.proven, other.crashed], [false, true]);
   assert.match(other.reason, /^Oxlint could not run the rules: on the whole node fragment: the JS plugin kanon-compile-test-gone of P-002 is not in the install: Cannot find module/);
+});
+
+test('Node proofs: a JS plugin that leads out of its package is a crash and does not run, also when check is passed by', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+  const install = sharedInstall();
+  const name = 'kanon-compile-test-leave';
+  const installed = path.join(install.dir, 'node_modules', name);
+  const outside = path.join(install.dir, 'kanon-compile-test-outside.js');
+  const mark = path.join(install.dir, 'outside-mark');
+  t.after(() => [installed, outside, mark].forEach((target) => rmSync(target, { recursive: true, force: true })));
+  mkdirSync(installed);
+  const plugin = "module.exports = { meta: { name: 'kanon-test' }, rules: { 'no-debugger': { create: (context) => ({ DebuggerStatement: (node) => context.report({ node, message: 'found' }) }) } } };\n";
+  writeFileSync(path.join(installed, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+  writeFileSync(path.join(installed, 'inside.js'), plugin);
+  writeFileSync(outside, `require('node:fs').writeFileSync(${JSON.stringify(mark)}, '');\n${plugin}`);
+  symlinkSync(outside, path.join(installed, 'link.js'));
+  const item = { id: 'P-001', entry: { id: 'P-001', family: 'node-isolation', scope: 'node', rule: 'r.', examples: { bad: 'debugger;\nexport {};\n', good: 'export {};\n' } } };
+  const proveWith = (specifier) => proveNodeOxlint(item, { jsPlugins: [specifier], rules: { 'kanon-test/no-debugger': 'error' } }, { run: (job) => runOxlint(install.bin('oxlint'), job), dir: install.dir, stacks: ['node'], itemsOf: () => [] });
+  assert.deepEqual(proveWith(`${name}/inside.js`), { proven: true });
+  const file = path.basename(outside);
+  const noExtension = file.slice(0, -3);
+  for (const rest of [`%2e%2e/%2E./${file}`, `..\\..\\${file}`, `../../${file}`, `../../${noExtension}`, 'link.js', 'link']) {
+    const specifier = `${name}/${rest}`;
+    assert.deepEqual(proveWith(specifier), { proven: false, crashed: true, reason: `Oxlint could not run the rules: the JS plugin ${specifier} of P-001 is not in the install: it leads to a file outside the package ${name}` });
+  }
+  assert.equal(existsSync(mark), false, 'the file outside did not run');
 });
 
 test('Node proofs: a tsc check is proven only when tsc reads the main file of both examples with the options of the proof', { skip: needsRegistry(), timeout: 600_000 }, () => {
