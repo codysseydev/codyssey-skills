@@ -1872,28 +1872,67 @@ test('nestjs routes: a fixture, a template, an example or the output of an app i
   for (const dir of ['apps/docs', 'libs/templates', 'libs/build', 'libs/examples', 'libs/test']) assert.deepEqual(familiesFor(`${dir}/src/a.ts`), FRAMEWORK_FAMILIES.nestjs, dir);
 });
 
-test('a NestJS package with a root src/: code of an app or a library that no Node and no NestJS auditor gets is named as not covered', () => {
+const OUTSIDE_SRC = 'Not covered: no Node rule and no NestJS rule was checked on this code, because it is outside the src/ folder of the package and of its apps and libraries: ';
+const IN_ROOT = 'Not covered: no Node rule and no NestJS rule was checked on this code, because it belongs to the workspace root and not to a package with `@nestjs/core`: ';
+const inNote = (files) => files.map((file) => `\`${file}\``).join(', ');
+// The notes on the code that no Node and no NestJS auditor gets.
+const gapNotes = ({ plan }) => plan.notes.filter((note) => /no Node rule and no NestJS rule|^Read as/.test(note));
+
+test('a NestJS package with a root src/: code that no Node and no NestJS auditor gets is named as not covered, in any folder', () => {
+  const change = (files) => {
+    const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code });
+    commit(repo.dir, Object.fromEntries(files.map((file) => [file, edited])));
+    return nestPlan(repo);
+  };
+  const read = ['src/main.ts', 'libs/b/src/b.ts', 'libs/b/test/b.test.ts', 'packages/auth/src/auth.guard.ts', 'scripts/seed.ts', 'migrations/1-orders.ts', 'libs/b/README.md'];
+  for (const files of [
+    // A folder named docs, dist or templates outside every src/ does not make its code a sample.
+    ['apps/api/dist/a.js', 'apps/docs/index.ts', 'libs/b/config.ts', 'libs/b/docs/a.ts', 'libs/b/index.ts', 'libs/b/lib/database.config.ts', 'libs/b/lib/x.service.ts', 'libs/mail/lib/templates/w.service.ts'],
+    ['docs/a.ts', 'main.ts', 'modules/orders/orders.service.ts', 'packages/auth/auth.guard.ts', 'server/x.service.ts', 'tools/a.ts'],
+    // Code of the app with `config` in its name, and the settings of a database tool.
+    ['drizzle.config.ts', 'jest.config.service.ts', 'libs/auth/auth.config.guard.ts', 'libs/config/app.config.module.ts', 'libs/config/app.config.service.ts', 'libs/database/database.config.ts', 'libs/test-jest.config.ts', 'libs/vite-plugin/index.ts'],
+  ]) assert.deepEqual(gapNotes(change([...files, ...read])), [OUTSIDE_SRC + inNote(files)]);
+});
+
+test('a NestJS package with a root src/: the config of a build, test or lint tool is in no note, in any folder', () => {
+  const tools = ['.eslintrc.js', '.prettierrc.cjs', 'eslint.config.mjs', 'jest.config.ts', 'webpack-hmr.config.js', 'webpack.config.js', 'apps/api/jest.config.ts', 'apps/api/webpack.config.js', 'libs/b/.eslintrc.js',
+    'libs/b/lib/vite.config.mts', 'lint-staged.config.js', 'tools/build/esbuild.config.mjs', 'vitest.e2e.config.ts'];
   const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code });
-  // A folder named docs, dist or templates outside every src/ does not make its code a sample.
-  const files = ['apps/api/dist/a.js', 'apps/docs/index.ts', 'libs/b/config.ts', 'libs/b/docs/a.ts', 'libs/b/index.ts', 'libs/b/lib/database.config.ts', 'libs/b/lib/x.service.ts', 'libs/mail/lib/templates/w.service.ts'];
-  // A config file at the package root is in no note, so one directly in the folder of an app or a library is in none either.
-  const configs = ['apps/api/jest.config.ts', 'apps/api/webpack.config.js', 'webpack.config.js'];
-  commit(repo.dir, Object.fromEntries([...files, ...configs, 'src/main.ts', 'libs/b/src/b.ts', 'libs/b/test/b.test.ts', 'tools/a.ts', 'libs/b/README.md'].map((file) => [file, edited])));
-  const named = (found) => found.plan.notes.filter((note) => /no Node rule and no NestJS rule|^Read as/.test(note));
-  assert.deepEqual(named(nestPlan(repo)), [`Not covered: no Node rule and no NestJS rule was checked on this code of an app or a library, because it is outside its src/ folder: ${files.map((file) => `\`${file}\``).join(', ')}`]);
-  // Without a root src/ every code file goes to these auditors.
-  const mono = repoWith({ 'package.json': NEST_APP, 'apps/api/src/main.ts': code });
-  commit(mono.dir, { 'libs/b/index.ts': edited, 'templates/app/src/main.ts': edited });
-  const all = nestPlan(mono);
-  assert.deepEqual(named(all), []);
-  assert.deepEqual(familiesOf(all.plan, 'templates/app/src/main.ts'), FRAMEWORK_FAMILIES.nestjs);
+  commit(repo.dir, Object.fromEntries(tools.map((file) => [file, edited])));
+  const found = nestPlan(repo);
+  for (const file of tools) assert.ok(familiesOf(found.plan, file).includes('core'), file);
+  assert.deepEqual(gapNotes(found), []);
+});
+
+test('a NestJS package without a root src/: every code file goes to the Node and NestJS auditors, so none is named', () => {
+  const repo = repoWith({ 'package.json': NEST_APP, 'apps/api/src/main.ts': code });
+  commit(repo.dir, { 'libs/b/index.ts': edited, 'templates/app/src/main.ts': edited });
+  const found = nestPlan(repo);
+  assert.deepEqual(gapNotes(found), []);
+  for (const file of ['libs/b/index.ts', 'templates/app/src/main.ts']) assert.deepEqual(familiesOf(found.plan, file), FRAMEWORK_FAMILIES.nestjs, file);
+});
+
+const NEST_WORKSPACE = { 'package.json': { name: 'root', private: true, workspaces: ['apps/*'] }, 'apps/api/package.json': NEST_APP, 'apps/api/src/main.ts': code };
+
+test('the root of a NestJS workspace: its code that no Node and no NestJS auditor gets is named as not covered', () => {
+  const repo = repoWith(NEST_WORKSPACE);
+  const files = ['apps/worker/src/main.ts', 'libs/common/src/auth.guard.ts', 'src/index.ts'];
+  const tools = ['eslint.config.mjs', 'jest.config.ts', 'libs/common/jest.config.ts'];
+  commit(repo.dir, Object.fromEntries([...files, ...tools, 'apps/api/src/main.ts', 'scripts/seed.ts', 'test/a.test.ts'].map((file) => [file, edited])));
+  const found = nestPlan(repo);
+  assert.deepEqual(gapNotes(found), [IN_ROOT + inNote(files)]);
+  for (const file of files) assert.deepEqual(familiesOf(found.plan, file), SHARED_FAMILIES, file);
+  // The same folders in a package of its own are not in the root, and the two reasons stand apart.
+  const own = repoWith(NEST_WORKSPACE);
+  commit(own.dir, { 'libs/common/src/auth.guard.ts': edited, 'apps/api/server/x.service.ts': edited });
+  assert.deepEqual(gapNotes(nestPlan(own)), [OUTSIDE_SRC + inNote(['apps/api/server/x.service.ts']), IN_ROOT + inNote(['libs/common/src/auth.guard.ts'])]);
 });
 
 test('a NestJS package with a root src/: code that only the name of a folder keeps from the Node and NestJS auditors is named, and is no gap', () => {
   const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code });
   const files = ['apps/api/dist/src/a.js', 'docs/examples/src/a.ts', 'libs/docs/templates/src/a.ts', 'templates/app/src/main.ts'];
-  // A test family gets the fixtures, docs/a.ts is in no src/ folder, and apps/docs is an app.
-  const others = ['test/fixtures/legacy/src/bad.ts', 'apps/api/test/fixtures/x/src/a.ts', 'docs/a.ts', 'apps/docs/src/a.ts', 'templates/app/Dockerfile'];
+  // A test family gets the fixtures, and apps/docs is an app.
+  const others = ['test/fixtures/legacy/src/bad.ts', 'apps/api/test/fixtures/x/src/a.ts', 'apps/docs/src/a.ts', 'templates/app/Dockerfile'];
   commit(repo.dir, Object.fromEntries([...files, ...others].map((file) => [file, edited])));
   const { plan, prompt } = nestPlan(repo);
   assert.equal(noteOf(plan, 'Read as'), `Read as a fixture, template, example, documentation or build output, by the core and TypeScript auditors only: ${files.map((file) => `\`${file}\``).join(', ')}`);
@@ -2694,6 +2733,22 @@ const nestReport = (skills, repo, { stdout, out }, answers = '') => {
 const NEST_FILES = { 'api/package.json': NEST_APP, 'api/src/main.ts': code };
 const NEST_CHANGE = { 'api/src/persistence/migrations/1.ts': code, 'api/src/notes/note.entity.ts': code };
 const DB_FAMILY = 'mysql-migrations';
+
+test('the verdict of a NestJS report says that code was left out when the plan names code that no Node and no NestJS auditor gets', () => {
+  const verdictOf = (base, files) => {
+    const repo = repoWith(base);
+    commit(repo.dir, Object.fromEntries(files.map((file) => [file, edited])));
+    const found = nestPlan(repo);
+    const clean = Object.keys(found.plan.families).map((family) => `${JSON.stringify({ clean: true, family })}\n`).join('');
+    return /^\*\*Verdict:\*\* (.*)$/m.exec(nestReport(kanon, repo, found, clean).report)[1];
+  };
+  const partly = 'canon-compliant for the rules that were checked; see the Not covered notes for what was not';
+  const single = { 'package.json': NEST_APP, 'src/main.ts': code };
+  assert.equal(verdictOf(single, ['src/main.ts', 'jest.config.ts']), 'canon-compliant');
+  assert.equal(verdictOf(single, ['src/main.ts', 'libs/database/database.config.ts']), partly);
+  assert.equal(verdictOf(NEST_WORKSPACE, ['apps/api/src/main.ts']), 'canon-compliant');
+  assert.equal(verdictOf(NEST_WORKSPACE, ['apps/api/src/main.ts', 'libs/common/src/auth.guard.ts']), partly);
+});
 
 test('database: a repository with a NestJS package only has the auditor in the NestJS run, and the report has its finding', () => {
   const skills = databaseSkills();

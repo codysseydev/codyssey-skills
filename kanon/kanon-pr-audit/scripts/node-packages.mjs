@@ -247,6 +247,9 @@ const NO_APP_FOLDERS = new RegExp(`(?<![^/])${NO_APP}`, 'g');
 const belowApp = (glob) => new RegExp(`^(?:(?!${NO_APP})[^/]+/)+${globToRegExp(glob).source.slice(1)}`, 's');
 const APP_SRC = belowApp('src/**');
 const TEST_FILE = globToRegExp('**/test/**/*.ts');
+// The config of a build, test or lint tool, by its file name: `jest.config.ts`, `vitest.e2e.config.ts`, `webpack-hmr.config.js`,
+// `.eslintrc.js`. Database tools are left out, because the Node and NestJS rules judge their settings.
+const TOOL_CONFIG = /^\.?(?:babel|commitlint|cypress|esbuild|eslint|jest|knip|lint-?staged|mocha|nodemon|oxlint|playwright|postcss|prettier|rollup|rspack|stryker|stylelint|swc|tailwind|tsup|vite|vitest|webpack)(?:(?:[.-]\w+)?\.config|rc)\.[cm]?[jt]s$/;
 
 const FAMILY_SKILLS = { core: 'core-kanon', ts: 'typescript-kanon', node: 'node-kanon', nestjs: 'nestjs-kanon', vue: 'vue-kanon', nuxt: 'nuxt-kanon' };
 const skillOf = (family) => FAMILY_SKILLS[family.split('-')[0]];
@@ -468,9 +471,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const hasDatabaseRun = databaseRun === fw;
   const databaseElsewhere = databaseRun !== undefined && !hasDatabaseRun;
   const leftToOther = []; // files of this run that the database routes name, when the other run has the auditor
-  // Code of a NestJS package that no node-* and no nestjs-* family reads: that of an app or a library outside every src/ (but not
-  // a config file directly in its folder: at the package root such a file is in no note), and that which only a folder of NO_APP keeps from them.
+  // Code of a NestJS package that no node-* and no nestjs-* family reads, except a TOOL_CONFIG: that of a package with a root src/,
+  // outside every src/, that of a workspace root, and that which only a folder of NO_APP keeps from them.
   const outsideSrc = [];
+  const rootCode = [];
   const samples = [];
   const databaseFiles = [];
   const databaseReads = (file) => hasDatabaseRun && database.reads(file);
@@ -543,10 +547,9 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     for (const [family] of hits) families[family].push(file);
     const hasBackend = (list) => list.some(([family]) => BACKEND_FAMILIES.nestjs.includes(family));
     if (found.kind === 'nestjs' && globToRegExp(CODE).test(inPackage) && !hasBackend(hits)) {
-      const inApp = found.src && !found.root && /^(?:apps|libs)\//.test(inPackage);
       const asApp = inPackage.replace(NO_APP_FOLDERS, 'app/');
       if (asApp !== inPackage && hasBackend(hitsOf(asApp))) samples.push(file);
-      else if (inApp && !globToRegExp('{apps,libs}/*/*.config.*').test(inPackage)) outsideSrc.push(file);
+      else if (!TOOL_CONFIG.test(path.posix.basename(inPackage))) (found.root ? rootCode : outsideSrc).push(file);
     }
     let reached = hits.length > 0;
     if (readAnywhere || (inThisRun(found) && databaseReads(inPackage))) {
@@ -649,7 +652,9 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const where = `the database auditor belongs to the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it gets only the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
     notes.push(leftToOther.length > 0 ? `Not covered: ${where}: ${capNames(leftToOther, nameSpan)}` : `${where[0].toUpperCase()}${where.slice(1)}`);
   }
-  if (outsideSrc.length > 0) notes.push(`Not covered: no Node rule and no NestJS rule was checked on this code of an app or a library, because it is outside its src/ folder: ${capNames(outsideSrc, nameSpan)}`);
+  const unchecked = 'Not covered: no Node rule and no NestJS rule was checked on this code, because it';
+  if (outsideSrc.length > 0) notes.push(`${unchecked} is outside the src/ folder of the package and of its apps and libraries: ${capNames(outsideSrc, nameSpan)}`);
+  if (rootCode.length > 0) notes.push(`${unchecked} belongs to the workspace root and not to a package with \`@nestjs/core\`: ${capNames(rootCode, nameSpan)}`);
   if (samples.length > 0) notes.push(`Read as a fixture, template, example, documentation or build output, by the core and TypeScript auditors only: ${capNames(samples, nameSpan)}`);
   // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. In a repository with neither, the notes of the Node
