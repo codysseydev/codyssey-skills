@@ -3,11 +3,11 @@
   "title": "Nuxt data",
   "paths": [
     "app/**",
-    "server/**"
+    "layers/*/app/**"
   ],
   "render_notes": true,
   "intro": [
-    "Data in a Nuxt app: `useFetch`, `useAsyncData`, `$fetch`, `useState`, the payload and cache keys.",
+    "How a Nuxt app loads data and renders it. Nuxt renders a page twice: first on the server, which writes the HTML and the payload (the data that the server loaded, put into the page), then in the browser, where Vue hydrates the HTML (takes it over without building it again). By default Nuxt creates a page anew when a path parameter changes and keeps it when only the query changes. This file covers `useFetch`, `useAsyncData`, `$fetch`, `useState`, cache keys, the payload, browser-only code, and loading and error states. Which route is rendered where (`ssr: false`, `routeRules`) is not decided here. The rules also hold on a route with `ssr: false`, so that the route can change its mode later.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
   ],
   "sections": [
@@ -15,25 +15,749 @@
       "heading": "Initial data",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTDATA-001",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Data of the first render comes from useFetch or useAsyncData.",
+          "rule": "Data that a page, a layout or a component shows when it opens is loaded with `useFetch` or `useAsyncData`, called while setup runs or in a composable that setup calls. `useFetch` fits one request to one address. `useAsyncData` fits the rest, such as several requests together or a function of a service. Exempt are data that only an event asks for (NUXTDATA-006), data that exists only in the browser (NUXTDATA-015), and what route middleware or `callOnce` keeps in `useState` (NUXTDATA-002, NUXTDATA-003). Loaded data stays in the `data` of the call and is not copied into a store (VDESIGN-001). In a Nuxt app this rule takes the place of the component load in VROUTE-021 and of the `watch` with `immediate: true` that loads data in VROUTE-018. For a `$fetch` that runs during setup a finding cites NUXTDATA-002, for one in `onMounted` this rule, and for loaded data copied into a store VDESIGN-001. **MUST**.",
+          "why": "both functions put the answer of the server into the payload, the data that travels with the page, and the browser takes it from there. Tried on Nuxt 4.7.1: on a page load the server sent one request and the browser none. A request in `onMounted` left the HTML without the data, and the visitor got it only after the page had started in the browser.",
+          "tags": [
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a request for data of the first view in `onMounted`, in the component itself or in a composable that it calls.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\ntype Product = { id: number; name: string };\n\nconst products = ref<Product[] | null>(null);\nconst failed = ref(false);\n\nonMounted(async () => {\n  try {\n    products.value = await $fetch('/api/products');\n  } catch {\n    failed.value = true;\n  }\n});\n</script>\n\n<template>\n  <LoadError v-if=\"failed\" />\n  <p v-else-if=\"!products\" role=\"status\">Loading products</p>\n  <p v-else-if=\"products.length === 0\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n",
+            "good": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: products, error } = await useFetch('/api/products');\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch",
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-002",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST NOT",
+          "title": "No $fetch runs during setup outside a useAsyncData or callOnce handler.",
+          "rule": "`$fetch`, the request function of Nuxt, sends a request and keeps nothing for the browser. It is not called on the way to the first render: at the top level of `<script setup>`, in a composable, a service or a store action that setup calls, in a `watchEffect`, in a `watch` with `immediate: true`, in a plugin, or in route middleware. `await` does not change that. Inside the handler of `useAsyncData` or of `callOnce`, the function that the two get to run, it is right, also in a plugin. It is also right in an event handler, in a watcher without `immediate` that reacts to a later change, and in `onMounted`. The last two do not load the first data: a watcher without `immediate` does not run for it, and NUXTDATA-001 covers `onMounted`. Such a `$fetch`, one in an event handler, a watcher or `onMounted`, stands in a composable or another `.ts` file and not in the component (VTOOL-008). The `$fetch` in the handler of `useAsyncData` or `callOnce` may stay in the component. Route middleware keeps the answer in `useState`. It asks only when that is empty, or it returns early while `nuxtApp.isHydrating && nuxtApp.payload.serverRendered`. The second form asks again on each later navigation and fits an answer that can change, such as a session. A plugin or a middleware that runs on one side only is exempt. **MUST NOT**.",
+          "why": "setup runs on the server and again in the browser, and so does a bare `$fetch`. Tried on Nuxt 4.7.1: in setup, in a composable, in a `watchEffect`, in a `watch` with `immediate: true`, in a plugin, in middleware and in a store action it sent one request on the server and one more in the browser. Where the call was awaited and the two answers differed, the log showed a hydration mismatch, which means that the HTML of the server and the first render in the browser were not the same. A `POST` in setup was sent twice.",
+          "tags": [
+            "no-bare-fetch",
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `$fetch`, or a function that calls it, which runs while setup, a plugin or route middleware runs and is not inside a handler of `useAsyncData` or `callOnce`. A store action or a service hides the call, so the reviewer follows the calls that setup makes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\ntype Product = { id: number; name: string };\n\nconst products = ref<Product[]>([]);\nconst failed = ref(false);\n\ntry {\n  products.value = await $fetch('/api/products');\n} catch {\n  failed.value = true;\n}\n</script>\n\n<template>\n  <LoadError v-if=\"failed\" />\n  <p v-else-if=\"products.length === 0\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n",
+            "good": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: products, error } = await useAsyncData('products', () => $fetch('/api/products'));\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/utils/$fetch",
+            "https://nuxt.com/docs/4.x/api/utils/call-once"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-003",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The handler of useAsyncData loads and returns, and does nothing else.",
+          "rule": "The function given to `useAsyncData` returns the loaded value. It sends no write, fills no `ref` or store outside itself, and does not return `undefined`: when nothing was found it returns `null`. A failure is thrown, not returned (VDESIGN-006, on TSDESIGN-009). Work that the first render needs once and that returns nothing, such as counting a visit, is in `callOnce`: `await callOnce('visit', () => $fetch('/api/visits', { method: 'POST' }))`. `callOnce` returns nothing, so its handler may put what it loaded in a `useState`. For loaded data in a store a finding cites VDESIGN-001. With `mode: 'navigation'` `callOnce` runs again on each visit of the page; without it, once until the visitor loads the page again. A write that the visitor makes is NUXTDATA-006. **MUST**.",
+          "why": "the browser gets only the returned value and does not run the handler again, so what the handler did on the side is missing there. Tried on Nuxt 4.7.1: a handler that filled a local `ref` and returned `true` had its text in the HTML, and the text was gone after hydration. A handler that returned `undefined` ran again in the browser, one that returned `null` did not, and a `POST` in a handler was sent again when the visitor came back to the page. The same `POST` in `callOnce` was sent once in total.",
+          "tags": [
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `useAsyncData` handler that assigns to a `ref` or calls a store action, sends a `POST`, `PUT`, `PATCH` or `DELETE`, catches an error and returns something in its place, or has a path with no `return`. `nuxt dev` logs the code `NUXT_E3006` in the terminal when a handler returns `undefined`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ShopSummary.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst productCount = ref(0);\nconst categoryCount = ref(0);\n\nconst { error } = await useAsyncData('shop-summary', async () => {\n  const [products, categories] = await Promise.all([\n    $fetch('/api/products'),\n    $fetch('/api/categories'),\n  ]);\n\n  productCount.value = products.length;\n  categoryCount.value = categories.length;\n\n  return true;\n});\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else>{{ productCount }} products in {{ categoryCount }} categories</p>\n</template>\n",
+            "good": "<!-- app/components/ShopSummary.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: summary, error } = await useAsyncData('shop-summary', async () => {\n  const [products, categories] = await Promise.all([\n    $fetch('/api/products'),\n    $fetch('/api/categories'),\n  ]);\n\n  return { products: products.length, categories: categories.length };\n});\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"summary\">{{ summary.products }} products in {{ summary.categories }} categories</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data",
+            "https://nuxt.com/docs/4.x/api/utils/call-once",
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-004",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "A request for the visitor's own data carries the cookie during the server render.",
+          "rule": "The session cookie reaches the server with the request for the page. `useFetch` with an address that starts with `/` passes it on to the app's own routes. It does not do so with an absolute `baseURL`, or when its `$fetch` option holds another function than the one of `useRequestFetch()`. `$fetch` never does by itself, also not in the handler of `useAsyncData` or `callOnce`, in route middleware or in a plugin. There the code uses the function that `useRequestFetch()` returns: `const requestFetch = useRequestFetch()`, then `useAsyncData('me', () => requestFetch('/api/me'))`. Or it passes `headers: useRequestHeaders(['cookie'])` to an address of the app. For a call to a route of the app a finding cites this rule, also when that route passes the request on; for an API on another host it cites VACCESS-009. `useRequestFetch` sends the visitor's cookie to every address it gets, so it gets only addresses of your own. How the answer may be cached is NUXTSRV-007. **MUST**.",
+          "why": "during the server render the request comes from the server, which has no cookies of its own. Tried on Nuxt 4.7.1: `$fetch('/api/me')` in a `useAsyncData` handler gave a signed-in visitor the page of an anonymous one, and in route middleware and in a plugin the call had no cookie either. On a click through the app the same call had the cookie, so the fault shows only when the page is loaded or reloaded. `useRequestFetch` sent the cookie and the `Authorization` header to another origin too.",
+          "tags": [
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a request for data of the signed-in user that uses `$fetch` with no cookie header in a `useAsyncData` or `callOnce` handler, in route middleware or in a plugin, for one with an absolute `baseURL` or with its own `$fetch` option, and for a `useRequestFetch` that gets the address of another company. The test is a reload of the page with a session, not a click on a link.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/AccountName.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: me, error } = await useAsyncData('me', () => $fetch('/api/me'));\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"me\">Signed in as {{ me.name }}</p>\n</template>\n",
+            "good": "<!-- app/components/AccountName.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst requestFetch = useRequestFetch();\nconst { data: me, error } = await useAsyncData('me', () => requestFetch('/api/me'));\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"me\">Signed in as {{ me.name }}</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-request-fetch",
+            "https://nuxt.com/docs/4.x/api/composables/use-request-headers",
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/utils/$fetch"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-005",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Independent requests start together.",
+          "rule": "Requests of one component that do not need each other's answer do not wait for each other. Either the calls share one `await`, `await Promise.all([useFetch('/api/orders'), useFetch('/api/customers')])`, or one `useAsyncData` handler has a `Promise.all` inside, when the answers are shown together. A request that needs an earlier answer waits for it. **SHOULD**.",
+          "why": "each `await useFetch(...)` stops setup until its answer is there, so the times add up. Tried on Nuxt 4.7.1 with three requests of 400 ms: the first byte of the page came after 1213 ms with three awaits in a row and after 406 ms with `Promise.all` (median of 10 runs).",
+          "tags": [
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for two or more `await useFetch` or `await useAsyncData` lines in one component, or two `await` lines in one handler, where the second uses nothing of the first.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ShopSummary.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: products, error: productsError } = await useFetch('/api/products');\nconst { data: categories, error: categoriesError } = await useFetch('/api/categories');\n</script>\n\n<template>\n  <LoadError v-if=\"productsError || categoriesError\" />\n  <p v-else>{{ products?.length }} products in {{ categories?.length }} categories</p>\n</template>\n",
+            "good": "<!-- app/components/ShopSummary.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst [{ data: products, error: productsError }, { data: categories, error: categoriesError }] =\n  await Promise.all([useFetch('/api/products'), useFetch('/api/categories')]);\n</script>\n\n<template>\n  <LoadError v-if=\"productsError || categoriesError\" />\n  <p v-else>{{ products?.length }} products in {{ categories?.length }} categories</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Events and mutations",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTDATA-006",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "A request that an event handler sends itself uses $fetch.",
+          "rule": "A click, a submit or a timer sends its request with `$fetch`, or with a function of the project that calls it. `useFetch` and `useAsyncData` are not called in an event handler. A finding cites this rule, not VREACTIVE-025. Two reads stay with the call that setup made. One is a handler that changes a ref in the address, the query or the key (NUXTDATA-011). The other is a handler that calls `refresh()` or `execute()` of that call, also with `immediate: false`. After a write, the handler awaits the `$fetch` and then calls `refresh()` or puts the new value in `data` (NUXTDATA-007). `$fetch` throws on a failure, so the handler catches it and shows it. Where the function that sends the request stands is a rule of VDESIGN-001 and VTOOL-008: in a composable, not in the component. That composable may call the app's own routes with `$fetch` itself, with no service between, because Nuxt types the answer. **MUST**.",
+          "why": "`useFetch` keeps an answer under a key made from the address and the body, and gives it back when it is called with the same ones. Tried on Nuxt 4.7.1 with `useFetch` in a click handler: three saves with the ids 1, 2 and 1 sent two `POST` requests, and the third reported success with the old answer. With a reactive body it kept listening to the form: after one save, clearing the field and typing three letters sent four more `POST` requests. A `useLazyFetch` in setup with `immediate: false` sent one request for each click that called its `execute()`.",
+          "tags": [
+            "fetch-events"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `useFetch`, `useLazyFetch`, `useAsyncData` or `useLazyAsyncData` inside a function that a template event, a timer or an event listener calls, and for a `$fetch` in such a function whose failure nobody sees. `nuxt dev` logs the code `NUXT_E3003` when `useFetch` is called after the component has mounted.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useAddToCart.ts\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useAddToCart(productId: MaybeRefOrGetter<number>) {\n  const added = ref(0);\n  const failed = ref(false);\n\n  async function addToCart() {\n    const body = { productId: toValue(productId) };\n    const { error } = await useFetch('/api/cart', { method: 'POST', body });\n\n    failed.value = Boolean(error.value);\n    if (!error.value) {\n      added.value++;\n    }\n  }\n\n  return { added, failed, addToCart };\n}\n\n<!-- app/components/AddToCart.vue -->\n<script setup lang=\"ts\">\nimport { useAddToCart } from '~/composables/useAddToCart';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { added, failed, addToCart } = useAddToCart(() => productId);\n</script>\n\n<template>\n  <div>\n    <button type=\"button\" @click=\"addToCart\">Add to cart</button>\n    <p role=\"status\">{{ failed ? 'Not added. Please try again.' : `Added: ${added}` }}</p>\n  </div>\n</template>\n",
+            "good": "// app/composables/useAddToCart.ts\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useAddToCart(productId: MaybeRefOrGetter<number>) {\n  const added = ref(0);\n  const failed = ref(false);\n\n  async function addToCart() {\n    const body = { productId: toValue(productId) };\n\n    try {\n      await $fetch('/api/cart', { method: 'POST', body });\n      failed.value = false;\n      added.value++;\n    } catch {\n      failed.value = true;\n    }\n  }\n\n  return { added, failed, addToCart };\n}\n\n<!-- app/components/AddToCart.vue -->\n<script setup lang=\"ts\">\nimport { useAddToCart } from '~/composables/useAddToCart';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { added, failed, addToCart } = useAddToCart(() => productId);\n</script>\n\n<template>\n  <div>\n    <button type=\"button\" @click=\"addToCart\">Add to cart</button>\n    <p role=\"status\">{{ failed ? 'Not added. Please try again.' : `Added: ${added}` }}</p>\n  </div>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/utils/$fetch",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-007",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Loaded data is replaced, not changed in place.",
+          "rule": "`data` of `useFetch` and `useAsyncData` is a `shallowRef`, a ref that notices only a new value and not a change inside it. So VREACTIVE-005 holds for it: `data.value = { ...data.value, items: [...data.value.items, item] }` and not `data.value.items.push(item)`. A value shown before the server confirmed it goes back to the old one when the request fails. Who owns the early change and its way back is VDESIGN-001. `deep: true`, which makes `data` follow changes inside it, is set only with a comment that gives the reason. A finding cites this rule, not VREACTIVE-005. **MUST**.",
+          "why": "Nuxt 4 makes `data` shallow by default and Nuxt 3 did not, so older code and examples still change it in place. Tried on Nuxt 4.7.1: after a `push` the page did not show the new item; with a new object it did. A failed `refresh()` empties `data`, so code that wants to keep showing the old data needs a copy of it.",
+          "tags": [
+            "state"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `push`, a `splice` or an assignment below `data.value`, for a `deep: true` without a comment, and for a value that is shown early and not put back in the `catch`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useAddItem.ts\nimport type { Ref } from 'vue';\n\ntype Item = { id: number; text: string };\n\nexport function useAddItem(items: Ref<Item[] | undefined>) {\n  const failed = ref(false);\n\n  async function addItem() {\n    try {\n      const item = await $fetch('/api/items', { method: 'POST' });\n\n      items.value?.push(item);\n      failed.value = false;\n    } catch {\n      failed.value = true;\n    }\n  }\n\n  return { failed, addItem };\n}\n\n<!-- app/components/CheckList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useAddItem } from '~/composables/useAddItem';\n\nconst { data: items, error } = await useFetch('/api/items');\nconst { failed, addItem } = useAddItem(items);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <div v-else>\n    <p v-if=\"!items?.length\">No items yet.</p>\n    <ul v-else>\n      <li v-for=\"item in items\" :key=\"item.id\">{{ item.text }}</li>\n    </ul>\n    <button type=\"button\" @click=\"addItem\">Add an item</button>\n    <p role=\"alert\">{{ failed ? 'The item was not added.' : '' }}</p>\n  </div>\n</template>\n",
+            "good": "// app/composables/useAddItem.ts\nimport type { Ref } from 'vue';\n\ntype Item = { id: number; text: string };\n\nexport function useAddItem(items: Ref<Item[] | undefined>) {\n  const failed = ref(false);\n\n  async function addItem() {\n    try {\n      const item = await $fetch('/api/items', { method: 'POST' });\n\n      items.value = [...(items.value ?? []), item];\n      failed.value = false;\n    } catch {\n      failed.value = true;\n    }\n  }\n\n  return { failed, addItem };\n}\n\n<!-- app/components/CheckList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useAddItem } from '~/composables/useAddItem';\n\nconst { data: items, error } = await useFetch('/api/items');\nconst { failed, addItem } = useAddItem(items);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <div v-else>\n    <p v-if=\"!items?.length\">No items yet.</p>\n    <ul v-else>\n      <li v-for=\"item in items\" :key=\"item.id\">{{ item.text }}</li>\n    </ul>\n    <button type=\"button\" @click=\"addItem\">Add an item</button>\n    <p role=\"alert\">{{ failed ? 'The item was not added.' : '' }}</p>\n  </div>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/upgrade",
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Shared state",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTDATA-008",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST NOT",
+          "title": "A visitor's value is not kept at module level in app code.",
+          "rule": "A variable declared outside every function in `app/`, be it a `ref`, a `reactive`, a `let` or a `Map`, is not written while the server renders: not by setup, a composable, a plugin or route middleware. Constants, and a cache of data that is the same for every visitor, are fine. Shared state goes in a Pinia store (VSTATE-001), and a value of the server render in `useState` (NUXTDATA-009). For `server/` see NUXTSRV-017. For a module-level variable that the server render writes, a finding cites this rule and not VSTATE-001; for one that only browser code writes, it cites VSTATE-001. **MUST NOT**.",
+          "why": "one server process serves every visitor and loads a module once, so all visitors share its variables. Tried on Nuxt 4.7.1 with a module-level `ref` written in setup: of 50 pages loaded in pairs by two users at once, 25 showed the data of the other user, and a later visitor with no session saw the last user. The same page with `useState` or with a Pinia store showed none.",
+          "tags": [
+            "state"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "status": "verified",
+              "coverage": "`git grep --untracked -nE '^(export )?(const|let|var) .*= *(ref|shallowRef|reactive)[(<]' -- 'app/*.ts' 'layers/*/app/*.ts'` prints each `ref`, `shallowRef` and `reactive` that a `.ts` file declares at the start of a line, which is module level in formatted code. A `.vue` file is left out, because the top level of `<script setup>` is not module level. It also prints state that only the browser writes, which is VSTATE-001. It misses a `let`, a `Map` and a `ref` inside an object, so the review stays. Ran with `sh` on planted faults in `app/` and in a layer, on correct code, and on a project with no `layers/` folder."
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a module-level `let`, `Map`, object or `ref` in `app/`, also in a plain `<script>` block of a `.vue` file, and asks whether code that runs on the server writes to it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useCoupon.ts\nconst code = ref<string | null>(null);\n\nexport function useCoupon() {\n  function apply(next: string) {\n    code.value = next;\n  }\n\n  return { code, apply };\n}\n\n<!-- app/components/CouponBanner.vue -->\n<script setup lang=\"ts\">\nimport { useCoupon } from '~/composables/useCoupon';\n\nconst route = useRoute();\nconst { code, apply } = useCoupon();\n\nwatchEffect(() => {\n  const coupon = route.query.coupon;\n\n  if (typeof coupon === 'string') {\n    apply(coupon);\n  }\n});\n</script>\n\n<template>\n  <p>{{ code ? `Your coupon: ${code}` : 'No coupon' }}</p>\n</template>\n",
+            "good": "// app/stores/coupon.ts\nexport const useCouponStore = defineStore('coupon', () => {\n  const code = ref<string | null>(null);\n\n  function apply(next: string) {\n    code.value = next;\n  }\n\n  return { code, apply };\n});\n\n<!-- app/components/CouponBanner.vue -->\n<script setup lang=\"ts\">\nimport { useCouponStore } from '~/stores/coupon';\n\nconst route = useRoute();\nconst coupons = useCouponStore();\nconst { code } = storeToRefs(coupons);\n\nwatchEffect(() => {\n  const coupon = route.query.coupon;\n\n  if (typeof coupon === 'string') {\n    coupons.apply(coupon);\n  }\n});\n</script>\n\n<template>\n  <p>{{ code ? `Your coupon: ${code}` : 'No coupon' }}</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/state-management",
+            "https://vuejs.org/guide/scaling-up/ssr.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-009",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "useState carries a value from the server render to the browser.",
+          "rule": "`useState` is a `ref` whose value travels in the payload. It is the form of VREACTIVE-001 for a value that the server render makes and the browser must have too, such as a random pick or the time of the render. A small value with a start value that one composable owns, such as a counter, may be in `useState` too. State that unrelated components share and change is in a Pinia store (VSTATE-001), and loaded data is NUXTDATA-001, apart from what route middleware or `callOnce` keeps (NUXTDATA-002, NUXTDATA-003). The Nuxt docs use `useState` for such shared state as well, and here it goes in a store. A call has a key and a function that gives the start value: `useState<number>('hero', () => pickHero())`. One key stands for one thing. The `useState` call with that key stands in one composable, and other code calls that composable. **MUST**.",
+          "why": "without the function the value starts as `undefined`, and the typecheck did not report it. Tried on Nuxt 4.7.1: a number with no start value became `NaN` on the first click, and a template that read `.length` of a list with no start value answered 500. Two things under one key, a filter and a page number, shared one value, and `nuxt dev` did not warn.",
+          "tags": [
+            "state"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `useState` with no function for the start value, with no key, or called with one key in two places, and for a `useState` that holds state which unrelated components share and change, or an answer of the API that neither route middleware nor `callOnce` loaded.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useHeroPicture.ts\nexport function useHeroPicture() {\n  return useState<number>('hero-picture');\n}\n\n<!-- app/components/HeroPicture.vue -->\n<script setup lang=\"ts\">\nimport { useHeroPicture } from '~/composables/useHeroPicture';\n\nconst picture = useHeroPicture();\n\nfunction showNext() {\n  picture.value++;\n}\n</script>\n\n<template>\n  <div>\n    <p>Picture {{ picture }}</p>\n    <button type=\"button\" @click=\"showNext\">Next picture</button>\n  </div>\n</template>\n",
+            "good": "// app/composables/useHeroPicture.ts\nexport function useHeroPicture() {\n  return useState<number>('hero-picture', () => Math.ceil(Math.random() * 500));\n}\n\n<!-- app/components/HeroPicture.vue -->\n<script setup lang=\"ts\">\nimport { useHeroPicture } from '~/composables/useHeroPicture';\n\nconst picture = useHeroPicture();\n\nfunction showNext() {\n  picture.value++;\n}\n</script>\n\n<template>\n  <div>\n    <p>Picture {{ picture }}</p>\n    <button type=\"button\" @click=\"showNext\">Next picture</button>\n  </div>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/state-management",
+            "https://nuxt.com/docs/4.x/api/composables/use-state"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Payload and cache keys",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTDATA-010",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "A useAsyncData call that runs for more than one input has an explicit key.",
+          "rule": "Nuxt keeps loaded data under a key, and two calls with one key share one result. Without a key Nuxt makes one from the file and the position of the call, so every run of that line has the same one. That is a fault for a call in a composable, in a component that can be on a page more than once, and in a page whose handler reads a path parameter or the query. Such a call has a key as its first argument that names the data and its input: ``useAsyncData(() => `order-${toValue(id)}`, ...)``. `useFetch` adds the address, the method, the query and the body to its own key, so it needs none, also in a composable. Headers are not in it: when a header changes the result, such as a tenant, the `key` option holds the address and the value of the header. A missing key is this rule; a key that leaves out an input is NUXTDATA-011. **MUST**.",
+          "why": "the second part of the page shows the data of the first, and nothing says so. Tried on Nuxt 4.7.1: two components that loaded item 1 and item 2 through one line with no key both showed item 1, with no warning in production or in `nuxt dev`. A page whose handler read the path parameter or the query sent no second request without a key, and showed item 1 at the address of item 2. Two `useFetch` calls that differed only in a header both got the answer of the first one.",
+          "tags": [
+            "keys"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `useAsyncData` whose first argument is the handler, in a composable, in a component that a page can use twice, or in a page whose handler reads the route, and for a `useFetch` with a `headers` option that changes the result and no `key`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useProduct.ts\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useProduct(id: MaybeRefOrGetter<number>) {\n  return useAsyncData(() => $fetch(`/api/products/${toValue(id)}`));\n}\n\n<!-- app/components/ProductName.vue, two of them on one page -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useProduct } from '~/composables/useProduct';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { data: product, error, status } = await useProduct(() => productId);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"status === 'pending'\" role=\"status\">Loading the product</p>\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n",
+            "good": "// app/composables/useProduct.ts\nimport type { MaybeRefOrGetter } from 'vue';\n\nexport function useProduct(id: MaybeRefOrGetter<number>) {\n  return useAsyncData(\n    () => `product-${toValue(id)}`,\n    () => $fetch(`/api/products/${toValue(id)}`),\n  );\n}\n\n<!-- app/components/ProductName.vue, two of them on one page -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useProduct } from '~/composables/useProduct';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { data: product, error, status } = await useProduct(() => productId);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"status === 'pending'\" role=\"status\">Loading the product</p>\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch",
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-011",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The key and the address follow the values in them.",
+          "rule": "A key, an address or a query that holds a route parameter, a prop or a `ref` gets it as a getter, a small function that reads the value again, or as the ref: ``useFetch(() => `/api/items/${route.params.id}`)``, `query: { page }`, and a getter as the key of `useAsyncData`. A plain string, such as ``useFetch(`/api/movies/${route.params.slug}`)``, is a finding too, although pages of the Nuxt docs show it for a path parameter. The key holds every value that changes the result, such as the id, the filter and the language. A fixed key on such a call is a fault also when the address is a getter. For a stale key or address of `useFetch` or `useAsyncData` a finding cites this rule, not VROUTE-018 or VREACTIVE-009. The key of a cached function on the server is NUXTSRV-024. **MUST**.",
+          "why": "the address bar says item 2 and the page shows item 1. Tried on Nuxt 4.7.1: a string worked while Nuxt created the page anew for each parameter, which is the case that the docs show, and failed when only the query changed or when the page was kept; the getter worked in all three. With a fixed key the page stayed on item 1 whether it was created anew or kept, also with a getter as the address; a `watch` option helped only on the kept page. A list whose key did not hold the language stayed in the old language.",
+          "tags": [
+            "keys"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a template string with a parameter, a prop or a `ref` in the place of a getter, for `page.value` inside `query`, and for a key that leaves out a value that the handler or the address reads.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ProductName.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { data: product, error, status } = await useFetch(`/api/products/${productId}`);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"status === 'pending'\" role=\"status\">Loading the product</p>\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n",
+            "good": "<!-- app/components/ProductName.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { productId } = defineProps<{ productId: number }>();\nconst { data: product, error, status } = await useFetch(() => `/api/products/${productId}`);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"status === 'pending'\" role=\"status\">Loading the product</p>\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch",
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-012",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "One key has one handler and one set of options.",
+          "rule": "Two calls with one key have the same handler and the same `transform`, `pick`, `default`, `deep`, `getCachedData`, `serialize` and `middleware`. They are one composable that both places call, not two copies. Two components on one page that need the same data get it from their parent as a prop, or both call the composable with `dedupe: 'defer'`, which lets the second call wait for the request of the first. **MUST** for the handler and the options; **SHOULD** for the last point.",
+          "why": "calls with one key share one result, so the options of one call are lost. Tried on Nuxt 4.7.1: with one key and two handlers, the part for orders showed the users. With a `transform` on the second call only, its part showed the data without it. Two components with the same call sent two requests, and with `dedupe: 'defer'` they sent one. The docs page of `useAsyncData` lists `serialize` among the options that may differ, but `nuxt dev` logged `NUXT_E3004` (\"different `serialize` option\") in both orders. In a production build the first call decided: with `serialize: false` first the value stayed out of the payload and the browser sent the requests again, with the default first the value was in the payload and the browser sent none.",
+          "tags": [
+            "keys"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for the same key in two places, and compares the two calls. For two handlers or options that differ, `nuxt dev` logs the code `NUXT_E3004` once both calls are on one page.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: products, error } = await useAsyncData('products', () => $fetch('/api/products'));\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n\n<!-- app/components/ProductCount.vue, on the same page -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: count, error } = await useAsyncData('products', () => $fetch('/api/products'), {\n  transform: (products) => products.length,\n});\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else>Products: {{ count }}</p>\n</template>\n",
+            "good": "// app/composables/useProducts.ts\nexport function useProducts() {\n  return useAsyncData('products', () => $fetch('/api/products'), { dedupe: 'defer' });\n}\n\n<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useProducts } from '~/composables/useProducts';\n\nconst { data: products, error } = await useProducts();\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n\n<!-- app/components/ProductCount.vue, on the same page -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { useProducts } from '~/composables/useProducts';\n\nconst { data: products, error } = await useProducts();\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else>Products: {{ products?.length }}</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data",
+            "https://nuxt.com/docs/4.x/getting-started/upgrade"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-013",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "useState and useAsyncData hold only values that the payload can carry.",
+          "rule": "These are values such as text, numbers, booleans, `null`, plain objects, arrays, `Date`, `Map`, `Set` and `BigInt`. A class instance, a function or a symbol is not among them. The value as a whole is `null` and not `undefined`; a field inside it may be `undefined`. For a handler of `useAsyncData` that returns `undefined` a finding cites NUXTDATA-003. A class of the project is allowed when a payload plugin (`definePayloadPlugin`) says how it is written and read. The answer of an API route is JSON, so a `Date` in it arrives as text: a type argument such as `useFetch<{ createdAt: Date }>` does not claim otherwise. **MUST**.",
+          "why": "the value is written into the page as text and read again in the browser. Tried on Nuxt 4.7.1: a class instance, a function or a symbol made the page answer 500 when it was loaded, and worked on a click through the app, so it is easy to miss; with `undefined` as the whole value the function that makes it ran a second time in the browser, while an `undefined` field arrived as it was. The Nuxt page on `useState` allows only what JSON can hold, but `Date`, `Map`, `Set` and `BigInt` arrived intact, and this rule follows the run. A `Date` method on a field of an API answer crashed the page, and the typecheck believed the type argument.",
+          "tags": [
+            "state"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `new` of a project class, a function or a symbol in the value that a `useState` function, a `useAsyncData` handler or a `transform` returns, and for `Date`, `Map` or `Set` in the type argument of `useFetch`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/utils/money.ts\nexport class Money {\n  constructor(\n    readonly cents: number,\n    readonly currency: string,\n  ) {}\n\n  format(): string {\n    return new Intl.NumberFormat('en-US', { style: 'currency', currency: this.currency }).format(\n      this.cents / 100,\n    );\n  }\n}\n\n<!-- app/components/ShippingPrice.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { Money } from '~/utils/money';\n\nconst { data: price, error } = await useAsyncData('shipping-price', async () => {\n  const { cents, currency } = await $fetch('/api/shipping-price');\n\n  return new Money(cents, currency);\n});\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"price\">Shipping: {{ price.format() }}</p>\n</template>\n",
+            "good": "// app/utils/money.ts\nexport type Money = { cents: number; currency: string };\n\nexport function formatMoney({ cents, currency }: Money): string {\n  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);\n}\n\n<!-- app/components/ShippingPrice.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\nimport { formatMoney } from '~/utils/money';\n\nconst { data: price, error } = await useAsyncData('shipping-price', () =>\n  $fetch('/api/shipping-price'),\n);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <p v-else-if=\"price\">Shipping: {{ formatMoney(price) }}</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-state",
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-nuxt-app"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-014",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST NOT",
+          "title": "pick and transform hide nothing from the visitor.",
+          "rule": "`pick` keeps some fields of an answer and `transform` changes it. They cut down what goes into the payload, and they do not protect a field. A field that the visitor may not see is left out by the API route. For the size: a page that shows a few fields of a big answer calls a route that returns those fields, or sets `pick` or `transform`. **MUST NOT** for hiding a field; **SHOULD** for the size.",
+          "why": "on a click through the app the browser calls the API itself and gets the whole answer. Tried on Nuxt 4.7.1 with an answer of 50 fields, one of them an internal note: with `pick` the note was not in the HTML, but the browser received all 1442 bytes with the note in them. A route that returned two fields sent 21 bytes. For the size `pick` does help: the payload went from 1788 to 222 bytes.",
+          "tags": [
+            "fetch-initial"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `pick`, a `transform` or a handler that drops a field the visitor may not see, such as a purchase price, an internal note or the email address of another user, and opens the API route to see what it returns.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// server/api/featured-product.get.ts\nimport { findFeaturedProduct } from '#server/products/featuredProduct';\n\nexport default defineEventHandler(() => findFeaturedProduct());\n\n<!-- app/components/FeaturedProduct.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\n// The answer also holds purchasePrice, which a visitor may not see.\nconst { data: product, error } = await useFetch('/api/featured-product', { pick: ['name'] });\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n",
+            "good": "// server/api/featured-product.get.ts\nimport { findFeaturedProduct } from '#server/products/featuredProduct';\n\nexport default defineEventHandler(async () => {\n  const { name } = await findFeaturedProduct();\n\n  return { name };\n});\n\n<!-- app/components/FeaturedProduct.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: product, error } = await useFetch('/api/featured-product');\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <h2 v-else-if=\"product\">{{ product.name }}</h2>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Browser-only code and hydration",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTDATA-015",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST NOT",
+          "title": "Code of the server render touches no browser API.",
+          "rule": "`window`, `document`, `localStorage` and a library that uses them when it is imported do not work while the server renders. They are not used at the top level of setup, in a `computed` that the template reads, in the template, in the body of a composable, or in a plugin or route middleware that runs on the server. Such code runs in `onMounted`, in an event handler, in the callback of a `watch` without `immediate`, in a `.client.ts` plugin, or in a component inside `<ClientOnly>`, whose setup does not run on the server. `<ClientOnly>` around part of a page does not protect the setup of that page. A library that touches `window` on import is loaded with `import()` in `onMounted`, or imported by a component inside `<ClientOnly>`. Reading the DOM is VREACTIVE-032. A check of `import.meta.client`, which is true only in the browser, is enough only when the page does not show the result (NUXTDATA-016). For a `computed` that the first render reads a finding cites this rule, not VREACTIVE-014. **MUST NOT**.",
+          "why": "the server has no window, and the page answers 500. Tried on Nuxt 4.7.1: `localStorage` in setup, `window` in a `computed` that the template read, and an import of a library that read `window` each gave a 500 when the page was loaded. Each of them worked on a click through the app, so a test that starts on another page does not find the fault. A `watch` callback that wrote to `localStorage` and a `.client.ts` plugin that read it worked on a page load too.",
+          "tags": [
+            "ssr-browser-apis"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `window`, `document`, `navigator`, `localStorage` and `sessionStorage` outside `onMounted`, an event handler, the callback of a `watch` without `immediate`, a `.client.ts` plugin and a component inside `<ClientOnly>`, and for a new browser library that is imported at the top of a file. The reviewer opens the page by its address, not through a link.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useNoteDraft.ts\nexport function useNoteDraft() {\n  return ref(localStorage.getItem('note-draft') ?? '');\n}\n\n<!-- app/components/NoteForm.vue -->\n<script setup lang=\"ts\">\nimport { useNoteDraft } from '~/composables/useNoteDraft';\n\nconst draft = useNoteDraft();\n</script>\n\n<template>\n  <label>Note <textarea v-model=\"draft\" /></label>\n</template>\n",
+            "good": "// app/composables/useNoteDraft.ts\nexport function useNoteDraft() {\n  const draft = ref('');\n\n  onMounted(() => {\n    draft.value = localStorage.getItem('note-draft') ?? '';\n  });\n\n  return draft;\n}\n\n<!-- app/components/NoteForm.vue -->\n<script setup lang=\"ts\">\nimport { useNoteDraft } from '~/composables/useNoteDraft';\n\nconst draft = useNoteDraft();\n</script>\n\n<template>\n  <label>Note <textarea v-model=\"draft\" /></label>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/best-practices/hydration",
+            "https://nuxt.com/docs/4.x/api/components/client-only",
+            "https://nuxt.com/docs/4.x/api/advanced/import-meta",
+            "https://vuejs.org/guide/scaling-up/ssr.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-016",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The server and the browser render the same first output.",
+          "rule": "The first render shows nothing that differs between the two: no random value, no current time, no condition on the browser such as `import.meta.client`, the width of the window or the content of `localStorage`. A random value or a time comes from `useState` (NUXTDATA-009), so the browser takes over the one of the server. An id that links two elements comes from `useId()`. A layout that depends on the width is a CSS media query. Tags are nested as HTML allows, so no `<div>` is inside a `<p>`. What only the browser knows is shown after mount: a `ref` that `onMounted` sets, or `<ClientOnly>` with a `#fallback` that keeps the space. `data-allow-mismatch` and `ssr: false` on the route are not a fix for a mismatch: the first only silences the warning, the second gives up the server render. For a `computed` that the first render reads a finding cites this rule, not VREACTIVE-014. **MUST**.",
+          "why": "where the two differ, Vue repairs the page in part and the visitor sees it change. Tried on Nuxt 4.7.1: a theme read behind `import.meta.client` ended as the text \"dark\" with the class \"light\", because the text changed and the class did not. A random value, the current time, a menu chosen by the window width and a `<div>` inside a `<p>` each logged a mismatch. A random id on a label and its input stayed a pair, because Vue took the value of the browser for both; `useId` is asked for because the log stays clean and it needs no state.",
+          "tags": [
+            "hydration"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `Math.random()`, `Date.now()`, `new Date()`, `crypto.randomUUID()`, `import.meta.client` and a width of the window in a value that the template shows, for tags that HTML does not allow inside each other, and for a new `data-allow-mismatch` or `ssr: false`. The browser console of `nuxt dev` shows each mismatch on a page load. The production build logs one general line for a text and nothing for an attribute.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useModifierKey.ts\nexport function useModifierKey() {\n  const isMac = import.meta.client && navigator.userAgent.includes('Mac');\n\n  return ref(isMac ? 'Cmd' : 'Ctrl');\n}\n\n<!-- app/components/SearchHint.vue -->\n<script setup lang=\"ts\">\nimport { useModifierKey } from '~/composables/useModifierKey';\n\nconst modifierKey = useModifierKey();\n</script>\n\n<template>\n  <p>Press {{ modifierKey }}+K to search</p>\n</template>\n",
+            "good": "// app/composables/useModifierKey.ts\nexport function useModifierKey() {\n  const modifierKey = ref('Ctrl');\n\n  onMounted(() => {\n    if (navigator.userAgent.includes('Mac')) {\n      modifierKey.value = 'Cmd';\n    }\n  });\n\n  return modifierKey;\n}\n\n<!-- app/components/SearchHint.vue -->\n<script setup lang=\"ts\">\nimport { useModifierKey } from '~/composables/useModifierKey';\n\nconst modifierKey = useModifierKey();\n</script>\n\n<template>\n  <p>Press {{ modifierKey }}+K to search</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/best-practices/hydration",
+            "https://nuxt.com/docs/4.x/api/components/client-only",
+            "https://nuxt.com/docs/4.x/api/composables/use-state",
+            "https://vuejs.org/api/composition-api-helpers.html",
+            "https://vuejs.org/api/ssr.html",
+            "https://vuejs.org/guide/scaling-up/ssr.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-017",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "A date, time or number in the first render is formatted with a locale, and a date with a time zone, that the server and the browser share.",
+          "rule": "`toLocaleString`, `toLocaleDateString` and the `Intl` formatters get the locale, such as `en-GB`, as an argument, and for a date the `timeZone` option. Both are constants or come from a place that both sides read, such as the address or a cookie. `getDate()`, `getHours()` and `toString()` of a date fall under this rule too, and so does a date library that uses the local time zone. `<NuxtTime>`, the component of Nuxt for dates, gets `locale` and `time-zone`. A time that has to be in the visitor's own zone is shown with `<NuxtTime>` without `time-zone`, or inside `<ClientOnly>` with a fallback; its text may then change after the page has loaded. **MUST**.",
+          "why": "the server formats with its own language and time zone, and the browser with those of the visitor. Tried on Nuxt 4.7.1 with a server in Auckland and a German browser in New York: one date was `3/1/2026, 3:00:00 PM` in the HTML and `28.2.2026, 21:00:00` after hydration, and the number `1,234,567.5` became `1.234.567,5`. With a fixed locale and no time zone the day still differed, and `toString()` of a date logged a mismatch too. `<NuxtTime>` without `time-zone` logged nothing, but 1 March became 28 February after the page had loaded.",
+          "tags": [
+            "hydration"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString` or `Intl` formatter with no locale, or for a date with no `timeZone`, for `getDate()`, `getHours()`, `toString()` or a date library that reads the local time zone, and for a `<NuxtTime>` without `time-zone` where the day matters, such as a due date.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/OrderDate.vue -->\n<script setup lang=\"ts\">\nconst { placedAt } = defineProps<{ placedAt: string }>();\nconst dateText = computed(() => new Date(placedAt).toLocaleDateString());\n</script>\n\n<template>\n  <p>Ordered on {{ dateText }}</p>\n</template>\n",
+            "good": "<!-- app/components/OrderDate.vue -->\n<script setup lang=\"ts\">\nconst { placedAt } = defineProps<{ placedAt: string }>();\nconst dateText = computed(() =>\n  new Date(placedAt).toLocaleDateString('en-GB', { timeZone: 'Europe/Berlin' }),\n);\n</script>\n\n<template>\n  <p>Ordered on {{ dateText }}</p>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/best-practices/hydration",
+            "https://nuxt.com/docs/4.x/api/components/nuxt-time",
+            "https://vuejs.org/guide/scaling-up/ssr.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-018",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "A preference that changes the first render is in a cookie.",
+          "rule": "A theme, a language or a collapsed side bar is read with `useCookie`, which works on both sides. `localStorage` is for what the page can show later. Exempt is a page that is cached or prerendered for everyone, because its HTML cannot depend on a visitor (NUXTSRV-007); there the value is applied after mount. A credential is VACCESS-006. **SHOULD**.",
+          "why": "the browser sends a cookie with the request for the page, and the server cannot read `localStorage`. Tried on Nuxt 4.7.1: with the theme in `localStorage`, read in `onMounted`, the page showed light and then dark. With the cookie it was dark in the first HTML.",
+          "tags": [
+            "ssr-browser-apis"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `localStorage` read whose value changes a class, a language or the layout of the first view.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useTheme.ts\ntype Theme = 'light' | 'dark';\n\nexport function useTheme() {\n  const theme = ref<Theme>('light');\n\n  onMounted(() => {\n    theme.value = localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';\n  });\n\n  function toggleTheme() {\n    theme.value = theme.value === 'dark' ? 'light' : 'dark';\n    localStorage.setItem('theme', theme.value);\n  }\n\n  return { theme, toggleTheme };\n}\n\n<!-- app/components/ThemeFrame.vue -->\n<script setup lang=\"ts\">\nimport { useTheme } from '~/composables/useTheme';\n\nconst { theme, toggleTheme } = useTheme();\n</script>\n\n<template>\n  <div :class=\"theme\">\n    <button type=\"button\" @click=\"toggleTheme\">Theme: {{ theme }}</button>\n    <slot />\n  </div>\n</template>\n",
+            "good": "// app/composables/useTheme.ts\ntype Theme = 'light' | 'dark';\n\nexport function useTheme() {\n  const theme = useCookie<Theme>('theme', {\n    default: () => 'light',\n    maxAge: 60 * 60 * 24 * 365,\n  });\n\n  function toggleTheme() {\n    theme.value = theme.value === 'dark' ? 'light' : 'dark';\n  }\n\n  return { theme, toggleTheme };\n}\n\n<!-- app/components/ThemeFrame.vue -->\n<script setup lang=\"ts\">\nimport { useTheme } from '~/composables/useTheme';\n\nconst { theme, toggleTheme } = useTheme();\n</script>\n\n<template>\n  <div :class=\"theme\">\n    <button type=\"button\" @click=\"toggleTheme\">Theme: {{ theme }}</button>\n    <slot />\n  </div>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/composables/use-cookie",
+            "https://nuxt.com/docs/4.x/guide/best-practices/hydration"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Loading, empty and error states",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTDATA-019",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Every load shows its error and its empty state, and its loading state where one can occur.",
+          "rule": "The component that loads reads `error`, and `status` where a loading state can occur, and does not count on `data` being there. The template asks in this order: error, loading, empty, data. An empty list has its own text, and that text does not show while the request runs. A loading state can occur with `lazy: true`, without `await`, and with `server: false`. When a page opens with a plain `await`, the old page stays until the answer is there, and no loading state is needed. A loading state can also occur, with a plain `await` too, when the address changes while the page or the component is kept: until the new answer is there, the old data is still on the screen under the new address. For another record the template shows the loading state; for the next page or a filter of one list the old rows may stay. With `server: false` the template treats the two states `idle` and `pending` alike. A failure is in `error`, so a `try` and `catch` around `useFetch` catches nothing. A retry button calls `refresh()`. A page that throws on a failure (NUXTDATA-020) shows its error that way and has no error branch. For the record that a page is about a finding cites NUXTDATA-020. VUI-025 says what the error looks like and VUI-036 how loading is announced. **MUST**.",
+          "why": "a failed request does not stop the page, it leaves `data` empty. Tried on Nuxt 4.7.1: a page that showed its list only when `data` was there answered 200 and was blank when the API failed. With `lazy: true` a template without a loading branch said \"No items yet\" while the request was still running, and with a plain `await` a page that was kept showed product 1 under the address of the next one until the answer came. With `server: false` a template that told `idle` from `pending` logged a hydration mismatch, and one that treated them alike did not.",
+          "tags": [
+            "async-states"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `useFetch` or `useAsyncData` whose `error` is not read, for a list with no text for an empty one, for an empty text that comes before the loading branch, for a record whose address can change while the component is kept and that has no loading branch, and for a `try` around `useFetch`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nconst { data: products } = await useFetch('/api/products', { lazy: true });\n</script>\n\n<template>\n  <p v-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n",
+            "good": "<!-- app/components/ProductList.vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst { data: products, error, status, refresh } = await useFetch('/api/products', { lazy: true });\n</script>\n\n<template>\n  <LoadError v-if=\"error\" @retry=\"refresh()\" />\n  <p v-else-if=\"status === 'idle' || status === 'pending'\" role=\"status\">Loading products</p>\n  <p v-else-if=\"!products?.length\">No products yet.</p>\n  <ul v-else>\n    <li v-for=\"product in products\" :key=\"product.id\">{{ product.name }}</li>\n  </ul>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/data-fetching",
+            "https://nuxt.com/docs/4.x/api/composables/use-fetch",
+            "https://nuxt.com/docs/4.x/api/composables/use-async-data"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTDATA-020",
+          "family": "nuxt-data",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "A page whose record could not be loaded answers with an error status.",
+          "rule": "When the record that the page is about cannot be loaded, the page throws after the `await`. It checks `error` first: `if (error.value) throw createError({ status: error.value.status, statusText: error.value.statusText, fatal: true })`. When the load succeeded and the record is `null`, it throws a 404, also with `fatal: true`. A second form is allowed: the page shows the error in its place and sets the status with `setResponseStatus` during the server render. With `lazy: true` the error can come after setup, and so can the one of a new address while the page is kept, for example when only the query changes. There `watch(error, ..., { immediate: true })` calls `showError`. The load of the main record keeps its `await`, also with `lazy: true`. The status is the one of the failure: 404 when the API said 404, and not for empty `data` with an `error` beside it. A list page is not about one record and may show its error with 200. So may a part beside the main record, such as a list of related articles. **MUST**.",
+          "why": "a search engine or a monitor reads the status, not the text. Tried on Nuxt 4.7.1: a page with a failed load answered 200, also with an error text in it, unless the page set the status itself. Without `fatal` the thrown error gave a blank page on a click through the app, and `if (!data.value)` turned a 500 of the API into a 404. Without the `await` the server sent the page with 200, because the watcher ran once, before the answer was there, and the error page came only in the browser.",
+          "tags": [
+            "async-states"
+          ],
+          "detect": {
+            "paths": [
+              "app/**",
+              "layers/*/app/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a page that loads the record of its address and neither throws, calls `showError` nor sets the status, for a `createError` in a page without `fatal: true`, for a 404 for empty `data` with no check of `error` before it, and for a main record that is loaded without `await`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- app/pages/products/[id].vue -->\n<script setup lang=\"ts\">\nimport LoadError from '~/components/LoadError.vue';\n\nconst route = useRoute();\nconst { data: product, error } = await useFetch(() => `/api/products/${route.params.id}`);\n</script>\n\n<template>\n  <LoadError v-if=\"error\" />\n  <h1 v-else>{{ product?.name }}</h1>\n</template>\n",
+            "good": "<!-- app/pages/products/[id].vue -->\n<script setup lang=\"ts\">\nconst route = useRoute();\nconst { data: product, error } = await useFetch(() => `/api/products/${route.params.id}`);\n\nif (error.value) {\n  throw createError({\n    status: error.value.status,\n    statusText: error.value.statusText,\n    fatal: true,\n  });\n}\n\nif (!product.value) {\n  throw createError({ status: 404, statusText: 'Not Found', fatal: true });\n}\n</script>\n\n<template>\n  <h1>{{ product?.name }}</h1>\n</template>\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/error-handling",
+            "https://nuxt.com/docs/4.x/api/utils/create-error",
+            "https://nuxt.com/docs/4.x/api/utils/show-error",
+            "https://nuxt.com/docs/4.x/api/utils/set-response-status"
+          ],
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }

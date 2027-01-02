@@ -71,13 +71,18 @@ Vue, where a file imports `ref` from `vue`; in Nuxt the framework functions are
 auto-imported. Where a row exists, the Nuxt rule in the last column decides. The rule
 issues (#387, #395 to #398) add a row for each `vue-kanon` rule that they change. The rules in
 the table are `candidate`, so they do not show in the rule files yet. The mechanism is
-proposed, not yet confirmed by the owner.
+proposed, not yet confirmed by the owner. The `VTOOL-008` row is confirmed (owner decision
+2027-01-02).
 
 | `vue-kanon` id | What changes in a Nuxt app | Nuxt rule |
 |---|---|---|
 | `VSFC-004` | A layout file is named in kebab-case, not in PascalCase: `app/layouts/admin-side.vue`. A page file is exempt in `VSFC-004` itself, and `NUXT-009` names it. | `NUXT-010` |
 | `VSFC-005` | The file name alone has the two words, because the folder is not part of the name: `components/base/BaseButton.vue`, not `components/base/Button.vue`. This demand on the file name is a SHOULD, where `VSFC-005` is a MUST. | `NUXT-008` |
 | `VSFC-009` | The file name carries the prefix of the parent also inside a folder, because the folder does not add it: `components/todo/TodoListItem.vue`, not `components/todo/list/Item.vue`. | `NUXT-008` |
+| `VROUTE-018` | A `watch` with `immediate: true` does not load data: its `$fetch` runs on the server and again in the browser. `useFetch` or `useAsyncData` loads it, and its address and key read the param through a getter. The other forms of `VROUTE-018` stay. | `NUXTDATA-001`, `NUXTDATA-002`, `NUXTDATA-011` |
+| `VROUTE-021` | The component, or a composable that it calls, loads the data with `useFetch` or `useAsyncData`, and not with a request of its own. With a plain `await` the old page stays until the data is there, so no guard in `router.beforeResolve` loads it. The component shows the error, or the page throws it. The loading state shows only where one can occur. | `NUXTDATA-001`, `NUXTDATA-002`, `NUXTDATA-011`, `NUXTDATA-019`, `NUXTDATA-020` |
+| `VTOOL-008` | A component may call three functions that load data: `useFetch`, `useAsyncData` and `callOnce`. The request in the handler of such a call belongs to it, and the handler of `useAsyncData` only loads and returns. Nothing else of `VTOOL-008` changes: every other request, calculations and other async work stay in `.ts` files. | `NUXTDATA-001`, `NUXTDATA-003` |
+| `VDESIGN-001` | A composable may call the app's own routes with `$fetch` itself, with no service between, because Nuxt types the answer. | `NUXTDATA-006` |
 
 ## Layout the rules may name
 
@@ -108,6 +113,12 @@ Owner decisions of 2026-12-18:
   such as a click or a form submit. `$fetch` alone in setup is never used for initial data.
 - Components use the Composition API with `<script setup lang="ts">` only, as in
   `vue-kanon`.
+
+Owner decision of 2027-01-02:
+
+- To load data, a component may call `useFetch`, `useAsyncData` and `callOnce`, and nothing
+  else. The request in the handler of such a call belongs to it. Other logic stays in `.ts`
+  files. This narrows Vue pack decision 10 of 2026-12-18.
 
 ## How to apply while writing
 
@@ -153,10 +164,9 @@ values are listed there.
 
 ## Status
 
-- The five rule files are generated from the catalog and show no rule yet. #395, #397, #398
-  and #387 added the `nuxt-structure`, `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries
-  as `candidate`. #396 adds the entries of `nuxt-data`. A rule shows in its file once its
-  entry is `active`.
+- The five rule files are generated from the catalog and show no rule yet. #395, #396, #397,
+  #398 and #387 added the `nuxt-structure`, `nuxt-data`, `nuxt-server`, `nuxt-tooling` and
+  `nuxt-page` entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
 - `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and
