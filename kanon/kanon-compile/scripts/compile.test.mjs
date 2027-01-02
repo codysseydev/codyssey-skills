@@ -10,7 +10,7 @@ import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { GlobError, globMatches, inScope, intersectGlobs, mergeSettings, parseGlob, planOverrides, withMessages } from './option-sets.mjs';
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
-import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, exampleFiles, installNode, pinnedVersions, tsconfigText, writeProject } from './example-project.mjs';
+import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, writeProject } from './example-project.mjs';
 import { checkTscSpec, parseTsc, renderTsc } from './tsconfig.mjs';
 import { buildGuardFile, checkAllowlists, checkVitestSpec, judgeFile, parseVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
 import {
@@ -4330,6 +4330,32 @@ const sharedInstall = () => {
   return shared;
 };
 after(() => shared?.dispose?.());
+
+test('example projects: check refuses the paths the schema refuses, a trailing slash, a file that is a folder, and the default path taken twice', () => {
+  const schema = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/schema.json'), 'utf8'));
+  assert.ok(schema.$defs.project_path.pattern);
+  const catalogOf = (project, examples = {}) => ({ all: [{ id: 'N-001', entry: { scope: 'node', family: 'ts-tooling', examples: { bad: 'export {};\n', good: 'export {};\n', ...examples, bad_project: project } } }] });
+  const run = (project, examples) => checkExampleFiles(catalogOf(project, examples)).join('\n');
+  assert.match(run({ path: '../x.ts' }), /N-001: bad_project path \.\.\/x\.ts/);
+  assert.match(run({ files: [{ path: '/abs.ts', code: 'x' }] }), /\/abs\.ts/);
+  assert.match(run({ files: [{ path: 'a\\b.ts', code: 'x' }] }), /a\\b\.ts/);
+  assert.match(run({ files: [{ path: 'src//b.ts', code: 'x' }] }), /src\/\/b\.ts/);
+  assert.match(run({ files: [{ path: 'src/dir/', code: 'x' }] }), /trailing slash/);
+  assert.match(run({ files: [{ path: 'src/a', code: 'x' }, { path: 'src/a/b.ts', code: 'x' }] }), /has src\/a as a file and a folder/);
+  assert.match(run({ files: [{ path: 'src/example.ts', code: 'x' }] }), /src\/example\.ts is where the bad text goes by default/);
+  assert.equal(run({ path: 'src/own.ts', files: [{ path: 'src/example.ts', code: 'x' }] }), '');
+  assert.match(run({ path: 'src', files: [{ path: 'src/a.ts', code: 'x' }] }), /has src as a file and a folder/);
+  assert.equal(run({ files: [{ path: 'src/dep.ts', code: 'x' }] }), '');
+});
+
+test('example projects: writeProject refuses a path that leaves its folder', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'wp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const bad of ['../x.ts', 'a/../../x.ts', '/tmp/x.ts']) {
+    assert.throws(() => writeProject(dir, { stack: 'node', files: [{ path: bad, code: 'x' }] }), /outside the project folder/, bad);
+  }
+  assert.equal(existsSync(path.join(dir, '..', 'x.ts')), false);
+});
 
 test('example projects: the tsconfig options are the ones of "Config to copy" in node-tooling.md and nestjs-tooling.md', () => {
   const copied = (file) => {

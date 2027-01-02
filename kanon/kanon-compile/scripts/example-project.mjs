@@ -3,7 +3,7 @@
 // as text (kanon-explain prints them); `bad_project` and `good_project` say where that text goes in the project and
 // which other files the project holds. The Next.js proof writes its own `Example.tsx` and is not built here.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NODE_STACKS, isPlainObject, stacksOf } from './shared.mjs';
@@ -52,18 +52,36 @@ export function effectiveStacks(id, entry, supersededIn) {
   return stacksOf(entry).filter((stack) => NODE_STACKS.includes(stack) && !supersededIn(id).includes(stack));
 }
 
-// One line per example project that names a file twice. The schema already refuses `..`, `.` and empty segments,
-// absolute paths and backslashes, so two spellings of one path cannot differ.
+// The schema's own pattern for a project path, read from the file so the two cannot drift.
+const PATH_PATTERN = new RegExp(JSON.parse(readFileSync(new URL('../../catalog/schema.json', import.meta.url), 'utf8')).$defs.project_path.pattern);
+
+// One line per example project path that the catalog check must refuse: a path the schema refuses, a trailing slash, a
+// path named twice, a path that is a file and also the folder of another, and a file at the default path of the text
+// (`bad` or `good`) when the project gives that text no path of its own.
 export function checkExampleFiles(catalog) {
   const problems = [];
   for (const { id, entry } of catalog.all ?? []) {
     for (const kind of ['bad', 'good']) {
       const project = entry.examples?.[`${kind}_project`];
-      if (!project) continue;
-      const paths = [...(project.path === undefined ? [] : [project.path]), ...(project.files ?? []).map((f) => f.path)];
-      for (const file of new Set(paths.filter((p, i) => paths.indexOf(p) !== i))) {
-        problems.push(`${id}: ${kind}_project names ${file} twice`);
+      const where = `${id}: ${kind}_project`;
+      const named = [...(project?.path === undefined ? [] : [project.path]), ...(project?.files ?? []).map((f) => f.path)];
+      if (project) {
+        for (const file of new Set(named.filter((p) => typeof p === 'string' && !PATH_PATTERN.test(p)))) {
+          problems.push(`${where} path ${file} is not a relative path of plain segments (no leading slash, backslash, empty, . or .. segment)`);
+        }
+        for (const file of new Set(named.filter((p) => typeof p === 'string' && PATH_PATTERN.test(p) && p.endsWith('/')))) {
+          problems.push(`${where} path ${file} has a trailing slash, so it names a folder`);
+        }
       }
+      const defaults = typeof entry.examples?.[kind] === 'string' && project?.path === undefined
+        ? stacksOf(entry).filter((stack) => NODE_STACKS.includes(stack)).map((stack) => DEFAULT_EXAMPLE_PATH[stack])
+        : [];
+      for (const file of new Set(defaults.filter((d) => (project?.files ?? []).some((f) => f.path === d)))) {
+        problems.push(`${where} has a file at ${file}, which is where the ${kind} text goes by default; give the project a "path" for the text`);
+      }
+      const all = [...new Set([...named, ...defaults])].filter((p) => typeof p === 'string');
+      for (const file of new Set(named.filter((p, i) => named.indexOf(p) !== i))) problems.push(`${where} names ${file} twice`);
+      for (const file of all.filter((p) => all.some((q) => q.startsWith(`${p}/`)))) problems.push(`${where} has ${file} as a file and a folder`);
     }
   }
   return problems;
@@ -92,8 +110,10 @@ export function writeProject(dir, { stack, files, compilerOptions = {} }) {
   writeFileSync(path.join(dir, 'package.json'), projectJson());
   writeFileSync(path.join(dir, 'tsconfig.json'), tsconfigText(stack, compilerOptions));
   for (const file of files) {
-    mkdirSync(path.dirname(path.join(dir, file.path)), { recursive: true });
-    writeFileSync(path.join(dir, file.path), file.code);
+    const target = path.resolve(dir, file.path);
+    if (!target.startsWith(`${path.resolve(dir)}${path.sep}`)) throw new Error(`${file.path} is outside the project folder`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, file.code);
   }
 }
 
