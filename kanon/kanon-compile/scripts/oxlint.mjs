@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOf, stacksOfItem } from './shared.mjs';
-import { bareName, globProblems, inScope, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
+import { bareName, globProblems, inScope, planOverrides, specName, takesMessage, withMessages } from './option-sets.mjs';
 import { OXLINT_CONFIG as CONFIG, exampleFiles, projectStackOf, withProject } from './example-project.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
@@ -122,6 +122,7 @@ export function checkOxlintSpec(spec, catalog, specFile) {
         } else {
           for (const [name, setting] of Object.entries(value.rules)) {
             if (!validRule(setting)) own.push(`${id}: rule ${name} must be "error", "warn" or [severity, ...options]`);
+            if (specName(name) !== name) own.push(`${id}: rule ${name} is another name of ${specName(name)} in Oxlint; write ${specName(name)}`);
           }
           const names = Object.keys(value.rules).map(bareName);
           for (const name of new Set(names.filter((n, i) => names.indexOf(n) !== i))) {

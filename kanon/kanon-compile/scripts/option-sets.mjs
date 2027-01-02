@@ -161,6 +161,37 @@ export const inScope = (file, { files, exempt }) =>
 
 export const bareName = (name) => name.replace(/^eslint\//, '');
 
+// Other names that Oxlint 1.94.0 reads as a plugin, and the one name a spec writes for it (crates/oxc_linter/src/config/plugins.rs and
+// rules.rs at the tag oxlint_v1.94.0; a test runs them). Two names for one rule would count as two rules, and Oxlint keeps the
+// options of one. `@next/next` is the name of the Next.js plugin because the entries use it.
+export const PLUGIN_ALIASES = {
+  '@typescript-eslint': 'typescript', 'typescript-eslint': 'typescript', typescript_eslint: 'typescript',
+  'react-hooks': 'react', react_hooks: 'react', react_perf: 'react-perf',
+  'jsx-a11y-x': 'jsx-a11y', jsx_a11y: 'jsx-a11y', 'jsx_a11y-x': 'jsx-a11y',
+  'import-x': 'import', deepscan: 'oxc', nextjs: '@next/next', '@next': '@next/next',
+};
+// The names under `typescript/` that Oxlint reads as the ESLint rule (utils/mod.rs at the same tag, less `no-invalid-this`, a rule
+// that 1.94.0 does not have).
+export const ESLINT_IN_TYPESCRIPT = [
+  'class-methods-use-this', 'default-param-last', 'init-declarations', 'max-params', 'no-array-constructor', 'no-dupe-class-members',
+  'no-empty-function', 'no-loop-func', 'no-loss-of-precision', 'no-magic-numbers', 'no-redeclare', 'no-restricted-imports',
+  'no-shadow', 'no-unused-expressions', 'no-unused-vars', 'no-use-before-define', 'no-useless-constructor',
+];
+
+// The name a spec writes for a rule. As in Oxlint, a scoped name splits at its last slash and any other at its first, and
+// `eslint-plugin-x`, `oxlint-plugin-x` and `@scope/eslint-plugin` stand for `x` and `@scope`.
+export function specName(name) {
+  const at = name.startsWith('@') ? name.lastIndexOf('/') : name.indexOf('/');
+  if (at === -1) return name;
+  const rule = name.slice(at + 1);
+  const short = name.slice(0, at).replace(/^(?:([^/]*)\/)?(?:eslint|oxlint)-plugin(-|$)/, (whole, scope, dash) => {
+    if (scope === undefined) return dash === '-' ? '' : whole;
+    return dash === '-' ? `${scope}/` : scope;
+  });
+  const plugin = Object.hasOwn(PLUGIN_ALIASES, short) ? PLUGIN_ALIASES[short] : short;
+  return plugin === 'typescript' && ESLINT_IN_TYPESCRIPT.includes(rule) ? rule : `${plugin}/${rule}`;
+}
+
 const severityOf = (setting) => (Array.isArray(setting) ? setting[0] : setting);
 const unique = (items) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 const SET_DIFFERENTLY = (id, rule, other) => `${id}: rule ${rule} is set differently from ${other}, and a fragment holds one setting per rule`;

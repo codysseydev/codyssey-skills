@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems, validate } from '../../scripts/catalog.mjs';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { GlobError, globMatches, inScope, intersectGlobs, mergeSettings, parseGlob, planOverrides, withMessages } from './option-sets.mjs';
+import { ESLINT_IN_TYPESCRIPT, GlobError, PLUGIN_ALIASES, globMatches, inScope, intersectGlobs, mergeSettings, parseGlob, planOverrides, withMessages } from './option-sets.mjs';
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
 import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, withProject, writeProject } from './example-project.mjs';
@@ -4340,6 +4340,27 @@ test('Oxlint node: the spec check names a bad glob, a rule written twice, a seve
   assert.deepEqual(checkOxlintSpec(clash, catalog, 'oxlint.json').filter((p) => /no-console/.test(p)), ['N-002: rule no-console is warn but N-001 sets it to error']);
 });
 
+test('Oxlint spec check: another name of a rule is refused with the name to write, and the names that entries use pass', () => {
+  const problems = (name) => checkOxlintSpec({ entries: { 'N-001': { rules: { [name]: 'error' } } } }, oxCatalog(['N-001']), 'oxlint.json');
+  const names = {
+    '@typescript-eslint/no-floating-promises': 'typescript/no-floating-promises',
+    'typescript-eslint/no-floating-promises': 'typescript/no-floating-promises',
+    '@typescript-eslint/eslint-plugin/no-floating-promises': 'typescript/no-floating-promises',
+    'react-hooks/rules-of-hooks': 'react/rules-of-hooks',
+    'eslint-plugin-react/button-has-type': 'react/button-has-type',
+    'oxlint-plugin-unicorn/no-null': 'unicorn/no-null',
+    'jsx_a11y/alt-text': 'jsx-a11y/alt-text',
+    'import-x/no-cycle': 'import/no-cycle',
+    'nextjs/no-img-element': '@next/next/no-img-element',
+    '@next/no-img-element': '@next/next/no-img-element',
+    '@tanstack/eslint-plugin-query/exhaustive-deps': '@tanstack/query/exhaustive-deps',
+    'typescript/no-restricted-imports': 'no-restricted-imports',
+    '@typescript-eslint/no-unused-vars': 'no-unused-vars',
+  };
+  for (const [name, write] of Object.entries(names)) assert.deepEqual(problems(name), [`N-001: rule ${name} is another name of ${write} in Oxlint; write ${write}`]);
+  for (const name of ['no-debugger', 'eslint/no-debugger', 'typescript/no-floating-promises', '@next/next/no-img-element', '@tanstack/query/exhaustive-deps', 'vite-plus/prefer-vite-plus-imports', 'constructor/x']) assert.deepEqual(problems(name), [], name);
+});
+
 test('Oxlint usage: --stack takes nextjs, node and nestjs, and nothing else', (t) => {
   const root = makeRoot(t, [nodeEntry('N-001', { rule: 'r.' })], { entries: {} }, { oxlint: { entries: { 'N-001': { rules: { 'no-console': 'error' } } } } });
   const out = path.join(root, 'x.json');
@@ -4872,6 +4893,35 @@ test('guard rows: every row compiled alone passes tsc in a nestjs project, so no
   const run = spawnSync(install.bin('tsc'), ['-p', 'tsconfig.json', '--pretty', 'false'], { cwd: dir, encoding: 'utf8' });
   assert.equal(run.stdout, '', run.stdout.slice(0, 2000));
   assert.equal(run.status, 0);
+});
+
+test('Oxlint names: the real Oxlint reads each alias as the plugin that the table names, and the listed typescript rules as ESLint rules', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+  const install = sharedInstall();
+  const dir = mkdtempSync(path.join(install.dir, 'names-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const rules = { typescript: 'no-explicit-any', react: 'button-has-type', 'react-perf': 'jsx-no-new-object-as-prop', 'jsx-a11y': 'alt-text', import: 'no-default-export', oxc: 'erasing-op', '@next/next': 'no-img-element' };
+  const code = 'export const a: any = 1 * 0;\nexport const I = () => <div><img src="x" /><button style={{ color: "red" }}>x</button></div>;\nexport default a;\n';
+  const cases = [
+    ...Object.entries(PLUGIN_ALIASES),
+    ['eslint-plugin-react', 'react'], ['oxlint-plugin-react', 'react'], ['@typescript-eslint/eslint-plugin', 'typescript'],
+    ...Object.keys(rules).map((plugin) => [plugin, plugin]),
+  ].map(([alias, plugin], i) => ({ file: `f${i}.tsx`, rule: `${alias}/${rules[plugin]}`, plugin }));
+  for (const { file } of cases) writeFileSync(path.join(dir, file), code);
+  const plugins = ['typescript', 'react', 'react-perf', 'jsx-a11y', 'import', 'oxc', 'nextjs'];
+  const overrides = [
+    ...cases.map(({ file, rule }) => ({ files: [file], rules: { [rule]: 'error' } })),
+    { files: ['none.ts'], rules: Object.fromEntries(ESLINT_IN_TYPESCRIPT.map((name) => [`typescript/${name}`, 'error'])) },
+  ];
+  writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ categories: { correctness: 'off' }, plugins, rules: {}, overrides }));
+  const run = spawnSync(install.bin('oxlint'), ['-c', 'c.json', '--format', 'json', '.'], { cwd: dir, encoding: 'utf8' });
+  const { diagnostics } = JSON.parse(run.stdout);
+  const shown = { '@next/next': 'next' };
+  for (const { file, rule, plugin } of cases) {
+    assert.deepEqual(diagnostics.filter((d) => d.filename === file).map((d) => d.code), [`${shown[plugin] ?? plugin}(${rules[plugin]})`], rule);
+  }
+  const listed = JSON.parse(spawnSync(install.bin('oxlint'), ['--rules', '--format', 'json'], { encoding: 'utf8' }).stdout);
+  const scopes = (name) => listed.filter((r) => r.value === name && ['eslint', 'typescript'].includes(r.scope)).map((r) => r.scope);
+  for (const name of ESLINT_IN_TYPESCRIPT) assert.deepEqual(scopes(name), ['eslint'], name);
 });
 
 test('Node proofs: no file of an example runs, or sets the environment, in the real Vitest of the proof', { skip: needsRegistry(), timeout: 600_000 }, (t) => {
