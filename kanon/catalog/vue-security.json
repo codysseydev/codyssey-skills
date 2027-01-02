@@ -50,7 +50,7 @@
           "keyword": "MUST NOT",
           "title": "No other code writes HTML.",
           "rule": "A script does not use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`, `document.write` or `document.writeln`. A template has no `:innerHTML` and no `:outerHTML` binding, and an object that the code writes for `v-bind` or `h()` has no `innerHTML` or `outerHTML` key. This holds for a sanitized value too: it goes through `v-html` (VSEC-001). An object from content is VSEC-007. The input of `useHead` has no `innerHTML` key either, for example in a `noscript` entry. Only the key of a `script` entry, in `useHead` or in `app.head` of the Nuxt config, is no finding here: VSEC-009 covers script code, VSEC-011 covers JSON data, and NUXTPAGE-009 covers both in a Nuxt app that renders on the server. Test files are exempt. To empty an element, call `element.replaceChildren()`. **MUST NOT**.",
-          "why": "with one way to write HTML there is one place to check. For example a search page that marks the matches with `element.innerHTML = ...` skips the sanitizer, and no template shows it. The other ways also fail in server rendering. With Vue 3.5.49, `:innerHTML` in a component came out of the server as an escaped attribute on an empty element, and with `h()` the browser kept the server's HTML when its own value was a different one.",
+          "why": "with one way to write HTML there is one place to check. For example a search page that marks the matches with `element.innerHTML = ...` skips the sanitizer, and no template shows it.",
           "checks": [
             {
               "tool": "repo guard test",
@@ -84,7 +84,7 @@
           "keyword": "MUST",
           "title": "HTML in an iframe srcdoc is sandboxed.",
           "rule": "An `<iframe>` that shows HTML from content through `:srcdoc` has a `sandbox` attribute, written as a constant in the template. `sandbox=\"\"` allows the least and is the first choice. The value never holds `allow-scripts` and `allow-same-origin` together. The iframe is a place for a whole document, such as the preview of an email. It is no exception to VSEC-001: `v-html` needs the sanitizer also when the same page has an iframe. **MUST**.",
-          "why": "a `srcdoc` document without `sandbox` belongs to the same site as the page, so a script in it can read what the page can read. With Vue 3.5.49 in Chromium, a script in such a document read the cookie of the page. It did not run with `sandbox=\"\"`. With both tokens it read the cookie again, and it could remove the `sandbox` attribute.",
+          "why": "HTML from content can hold a script, and `sandbox` decides whether an iframe runs it. MDN shows `srcdoc` together with `sandbox` as a way to keep scripts in user content from running. An empty `sandbox` applies every restriction. When the document has the same origin as the page, `allow-scripts` and `allow-same-origin` together let it remove the `sandbox` attribute, and then the iframe is no safer than one without it.",
           "checks": [
             {
               "tool": "review",
@@ -106,7 +106,7 @@
           "keyword": "MUST NOT",
           "title": "Content never becomes a component template.",
           "rule": "No string from content goes into a `template` option or into a `compile` call. The full build of Vue, which is the one that holds the template compiler, is never mounted on an element whose HTML holds content, such as a page that a server filled with user comments. Templates are written in `.vue` files and compiled at build time. **MUST NOT**.",
-          "why": "a Vue template is code: Vue turns it into JavaScript and runs the expressions in it. A comment that is harmless as HTML can hold an expression that Vue runs as soon as the page around it is mounted. The `vue` import under Vite is the build without the compiler, so there a `template` option renders nothing (Vue 3.5.49, Vite 8.4.6). That does not protect the server: in Node the same import holds the compiler, and a `template` option is compiled and run.",
+          "why": "a Vue template is code: Vue compiles it into JavaScript and runs the expressions in it. The Vue guide says that a template from a user is the same as letting that user run any JavaScript, and that it can reach the server when the code runs during server rendering. A comment that is harmless as HTML can hold an expression, so the guide also says never to mount Vue on an element that may hold user content. The default tooling uses the build of Vue without the compiler, because the templates in `.vue` files are compiled ahead of time.",
           "checks": [
             {
               "tool": "Oxlint",
@@ -142,7 +142,7 @@
           "keyword": "MUST",
           "title": "A URL from content is checked before it loads a page or receives a form.",
           "rule": "A URL from content goes into `<iframe :src>`, `<form :action>`, `:formaction` or `<object :data>` only as the return value of the URL helper of VACCESS-003. Here the helper allows `http` and `https` and not `mailto`, and a value it rejects renders no element. The backend validates the URL before it saves it. For a URL from content in `href`, `window.open` and `location`, see VACCESS-003, and VACCESS-001 for a redirect target. The app itself writes no `javascript:` URL, in a script or in a template. A finding of that kind cites this rule wherever the string is used, also in `href`. **MUST**.",
-          "why": "Vue escapes the value and does not look at its scheme. These places do more than a link: with Vue 3.5.49 in Chromium, a `javascript:` value in `<iframe :src>` ran as soon as the iframe was on the page, with no click. In `<form :action>` and `:formaction` it ran when the visitor pressed the button, and a form also sends what the visitor typed to that address. An `<object>` loads the document at the address into the page. For example a CMS field `mapUrl` that fills an iframe needs the check.",
+          "why": "a `javascript:` URL runs its code when the browser navigates to it. MDN names the `src` of an iframe and the `action` of a form among the places where that happens, and escaping the value does not change its scheme. A form also sends what the visitor typed to that address, and an `<object>` can show the document at the address inside the page. For example a CMS field `mapUrl` that fills an iframe needs the check.",
           "checks": [
             {
               "tool": "Oxlint",
@@ -157,7 +157,8 @@
           ],
           "sources": [
             "Vue guide, Security, URL injection https://vuejs.org/guide/best-practices/security.html",
-            "Oxlint, no-script-url https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-script-url.html"
+            "Oxlint, no-script-url https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-script-url.html",
+            "MDN, javascript: URLs https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Schemes/javascript"
           ],
           "from": "new",
           "status": "candidate"
@@ -169,7 +170,7 @@
           "keyword": "MUST",
           "title": "Content never supplies CSS text.",
           "rule": "`:style` takes an object whose property names are fixed in the code: `:style=\"{ color: labelColor }\"`. Each value from content is validated first: a hex color, a number with its unit added by the code, or a name from a fixed list. Content that was not checked supplies no `url(...)` and no CSS custom property. `v-bind()` in a `<style>` block sets a custom property, so it follows the same rule. No content goes into a `:style` string or a `<style>` element. **MUST**.",
-          "why": "CSS can move an element over the whole page, so a visitor clicks something else than they see. The Vue docs recommend the object syntax, and it is not enough by itself. With Vue 3.5.49, a content value in `backgroundImage` made the browser send a request to another host, and so did a custom property that a stylesheet used. A label color that must match `/^#[0-9a-f]{6}$/i` can do none of this.",
+          "why": "CSS can move an element over the whole page, so a visitor clicks something else than they see. The Vue guide recommends the object syntax, with user values only for properties that are safe to leave to the user. The value counts too: `url()` in a property such as `background-image` makes the browser load a file from the address in it, and OWASP asks for a list of allowed values for each property. A label color that must match `/^#[0-9a-f]{6}$/i` holds a color and nothing else.",
           "checks": [
             {
               "tool": "review",
@@ -180,7 +181,8 @@
           "sources": [
             "Vue guide, Security, style injection https://vuejs.org/guide/best-practices/security.html",
             "Vue API, SFC CSS features, v-bind() in CSS https://vuejs.org/api/sfc-css-features.html",
-            "OWASP Cheat Sheet Series, Cross Site Scripting Prevention https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+            "OWASP Cheat Sheet Series, Cross Site Scripting Prevention https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html",
+            "MDN, url() https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/url_function"
           ],
           "from": "new",
           "status": "candidate"
@@ -192,7 +194,7 @@
           "keyword": "MUST NOT",
           "title": "Content never supplies an attribute name or a handler.",
           "rule": "An object from an API, a CMS or a URL is not spread on an element or a component with `v-bind=\"object\"`, and not passed as the props of `h()`. Each attribute is named in the template: `:title=\"item.title\" :width=\"item.width\"`. No string from content goes into an attribute whose name starts with `on`, or into an event prop. An object from content is a finding of this rule, whatever keys it holds. An object that the code writes itself with an `innerHTML` key is VSEC-002. **MUST NOT**.",
-          "why": "in HTML some attributes hold code and others load a page, so the name of an attribute decides what its value can do. Whoever fills the object picks the names. For example `<img v-bind=\"block.attributes\">` for a CMS image block accepts every attribute that the API sends, and not only the `src` and the `alt` the developer had in mind. With Vue 3.5.49, attributes from such an object ran a script.",
+          "why": "in HTML some attributes hold code and others load a page, so the name of an attribute decides what its value can do. The Vue guide warns against user text in attributes such as `onclick` and `onfocus`, because their value is JavaScript. Whoever fills the object picks the names. For example `<img v-bind=\"block.attributes\">` for a CMS image block accepts every attribute that the API sends, and not only the `src` and the `alt` the developer had in mind.",
           "checks": [
             {
               "tool": "review",
@@ -221,7 +223,7 @@
           "keyword": "MUST",
           "title": "Content picks a component only through a fixed map.",
           "rule": "`<component :is>` and the first argument of `h()` take a value from a map in the code, such as `const blocks = { quote: QuoteBlock, image: ImageBlock }`. Content supplies only the key. The code checks the key with `Object.hasOwn(blocks, key)`, and an unknown key renders a fallback or nothing. An object that came out of parsed JSON is never passed to `:is`, and never as a child of `h()`. **MUST**.",
-          "why": "a string in `:is` can name any HTML tag or registered component, so content that picks it can put an element on the page that runs a script or loads another page. Vue does not check the value, and an object from JSON can be rendered as if the app had built it. For example a page builder that stores `type: \"quote\"` needs the map to say which components exist.",
+          "why": "`is` takes an HTML tag name, the registered name of a component or the definition of a component. So content that picks the value picks what the page renders, and that can be an element that runs a script or loads another page. A component definition belongs in the code, like a template: the first rule of the Vue security guide is that a template never comes from content. For example a page builder that stores `type: \"quote\"` needs the map to say which components exist.",
           "checks": [
             {
               "tool": "review",
@@ -231,7 +233,8 @@
           ],
           "sources": [
             "Vue API, component element https://vuejs.org/api/built-in-special-elements.html",
-            "Vue guide, Render Functions https://vuejs.org/guide/extras/render-function.html"
+            "Vue guide, Render Functions https://vuejs.org/guide/extras/render-function.html",
+            "Vue guide, Security, rule no. 1 https://vuejs.org/guide/best-practices/security.html"
           ],
           "from": "new",
           "status": "candidate"
@@ -275,7 +278,7 @@
           "title": "The sanitizer also runs on the server.",
           "rule": "The sanitizer of VSEC-001 cleans the HTML in the server render too, not only in the browser. Its library works without a browser window, or the server gives it one. The sanitizer function has no branch that returns the string as it is on the server, such as `if (import.meta.env.SSR) return html`, and the server build does not swap the function for one that does. A branch in the value of `v-html` itself is a finding of VSEC-001. **MUST**.",
           "condition": "the app renders HTML on a server or at build time",
-          "why": "the browser reads and runs the HTML that the server sent before Vue takes over the page (hydration), so a sanitizer that runs only in the browser comes too late. In a test with Vue 3.5.49, a script in the server's HTML had already run when Vue replaced that HTML with the clean one. Some libraries need a window: DOMPurify 3.5.3 threw an error in Node without one and worked with the window of jsdom, and its README says the same.",
+          "why": "the server sends finished HTML, the browser shows it, and Vue takes over the page later (hydration). HTML that was not cleaned on the server is therefore in the page before a sanitizer in the browser can run. Some libraries need a browser window: the DOMPurify README says that it needs a DOM on the server and recommends an up-to-date jsdom.",
           "checks": [
             {
               "tool": "review",
@@ -298,7 +301,7 @@
           "title": "State in the HTML is escaped by a serializer made for it.",
           "rule": "Data that the server writes into the page for the client, such as the state of the Pinia stores, is turned into text by a serializer that escapes it for a `<script>` element. The Pinia guide names `devalue`, and the client reads the text back with the same library. The output of plain `JSON.stringify` does not go into a `<script>` element, and `type=\"application/json\"` does not change that. In a Nuxt app, JSON-LD and inline scripts fall under NUXTPAGE-009, and a finding cites that id. In any other app, JSON-LD that goes through `useHead` is fine, because Unhead escapes it. **MUST**.",
           "condition": "the app renders HTML on a server or at build time",
-          "why": "`JSON.stringify` leaves the character `<` as it is. The browser looks for the closing tag of a `<script>` element before it looks at the JSON, so a text field that holds that tag ends the element early, and the rest of the field is read as HTML. In a test a script in such a field ran, with `type=\"application/json\"` too. It did not run when each `<` was escaped. The Pinia guide also names `JSON.stringify` as a faster option and asks the reader to protect the page against XSS, so its output needs that escaping first. Unhead 3.5.5 escaped the closing tag in a `script` entry of `useHead`, in a server render without Nuxt.",
+          "why": "the devalue README says that `JSON.stringify` does not protect state that holds user input: a text field with the closing tag of a `<script>` element in it ends the element early, and the rest of the field is read as HTML. The Pinia guide recommends `devalue`, which escapes such characters. It also names `JSON.stringify` as a faster option and asks the reader to protect the page against XSS, so its output needs that escaping first. The Unhead guide says that it escapes `<` in JSON scripts.",
           "checks": [
             {
               "tool": "review",
@@ -308,7 +311,8 @@
           ],
           "sources": [
             "Pinia, Server Side Rendering, state hydration https://pinia.vuejs.org/ssr/",
-            "devalue, README, XSS mitigation https://github.com/sveltejs/devalue"
+            "devalue, README, XSS mitigation https://github.com/sveltejs/devalue",
+            "Unhead, inner content, JSON data https://unhead.unjs.io/docs/head/guides/core-concepts/inner-content"
           ],
           "from": "new",
           "status": "candidate"
