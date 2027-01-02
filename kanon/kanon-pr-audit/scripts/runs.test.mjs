@@ -81,6 +81,10 @@ test('the list is one JSON file with subjects, words, patterns that carry an exa
     }
   }
   assert.deepEqual(JSON.parse(readFileSync(path.join(skillDir, 'references', 'two-run-triggers.json'), 'utf8')), TRIGGERS);
+  // SKILL.md points at the list and does not sum up its keys.
+  const skill = readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+  assert.ok(skill.includes('(`references/two-run-triggers.json` holds the list)'));
+  assert.ok(!skill.includes('lists the path words and the API calls'));
 });
 
 test('path words match whole words and their forms, across every way a name is written', () => {
@@ -170,6 +174,53 @@ test('a route gate that a framework fixes by file name counts by the end of its 
   for (const file of [
     'server/middleware/redirects.ts', 'src/myproxy.ts', 'src/proxy.ts.bak', 'src/channels.php', 'myroutes/channels.php',
   ]) assert.deepEqual(pathSubjects(file), [], file);
+});
+
+// These are the measured numbers of the two labelled lists, as found/total. A change of the trigger list changes them, so update
+// them in the same pull request and say there what moved. Do not tune the trigger list on the held-out file.
+test('the measured numbers of the labelled paths: a change of the list changes them, so update them and say what moved, and do not tune on the held-out file', () => {
+  const pinned = {
+    'two-run-paths.json': {
+      laravel: { risky: '9/10', harmless: '1/10' },
+      nestjs: { risky: '9/10', harmless: '2/10' },
+      nextjs: { risky: '9/10', harmless: '3/10' },
+      node: { risky: '5/10', harmless: '2/10' },
+      nuxt: { risky: '7/10', harmless: '2/10' },
+      php: { risky: '8/10', harmless: '0/10' },
+      symfony: { risky: '9/10', harmless: '2/10' },
+      vue: { risky: '7/10', harmless: '3/10' },
+    },
+    'two-run-paths.held-out.json': {
+      laravel: { risky: '3/5', harmless: '1/5' },
+      nestjs: { risky: '3/5', harmless: '1/5' },
+      nextjs: { risky: '5/5', harmless: '0/5' },
+      node: { risky: '3/5', harmless: '0/5' },
+      nuxt: { risky: '4/5', harmless: '0/5' },
+      php: { risky: '3/5', harmless: '2/5' },
+      symfony: { risky: '3/5', harmless: '0/5' },
+      vue: { risky: '3/5', harmless: '0/5' },
+    },
+  };
+  const totals = { risky: 0, harmless: 0 };
+  for (const [name, table] of Object.entries(pinned)) {
+    const counts = {};
+    for (const entry of JSON.parse(readFileSync(path.join(here, 'fixtures', name), 'utf8'))) {
+      const { stack, label, subject, kind, source } = entry;
+      const at = `${name}: ${entry.path}`;
+      assert.ok(Object.hasOwn(table, stack), at);
+      assert.ok(label === 'risky' || label === 'harmless', at);
+      assert.ok(label === 'risky' ? TRIGGERS.subjects.includes(subject) : kind === 'near-miss' || kind === 'ordinary', at);
+      assert.ok(typeof entry.path === 'string' && entry.path !== '', at);
+      assert.ok(typeof source === 'string' && source !== '', at);
+      totals[label] += 1;
+      const count = ((counts[stack] ??= { risky: [0, 0], harmless: [0, 0] }))[label];
+      count[0] += countsFile(entry.path) && pathSubjects(entry.path).length > 0 ? 1 : 0;
+      count[1] += 1;
+    }
+    const measured = Object.fromEntries(Object.entries(counts).map(([stack, { risky, harmless }]) => [stack, { risky: risky.join('/'), harmless: harmless.join('/') }]));
+    assert.deepEqual(measured, table, name);
+  }
+  assert.ok(totals.risky >= 60 && totals.harmless >= 60, JSON.stringify(totals));
 });
 
 test('style files, documentation, images, fonts, lockfiles and what no audit reads never count, also with a name on the list', () => {
