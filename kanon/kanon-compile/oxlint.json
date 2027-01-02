@@ -196,6 +196,12 @@
     },
     "VREACTIVE-033": {
       "draft": "A Vue check on `.vue` files: the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. It ran on planted faults in Oxlint 1.98.0 and 1.99.0 (see the entry)."
+    },
+    "NUXT-016": {
+      "draft": "A check on the `.ts` and `.vue` files of a Nuxt app: the proof runs one Example.tsx on Oxlint 1.94, so it waits for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXT-022": {
+      "draft": "A check on the `.ts` and `.vue` files of a Nuxt app: the proof runs one Example.tsx on Oxlint 1.94, so it waits for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
     }
   }
 }

@@ -1,22 +1,35 @@
 ---
 paths:
+  - 'nuxt.config.*'
+  - '.nuxtrc'
+  - '.nuxtignore'
+  - '.gitignore'
+  - 'tsconfig.json'
+  - 'package.json'
   - 'app/**'
+  - 'server/**'
   - 'shared/**'
-  - 'nuxt.config.ts'
+  - 'modules/**'
+  - 'layers/**'
+  - 'public/**'
 ---
 
 # Nuxt structure
 
-Structure of a Nuxt app: the project layout, `nuxt.config.ts`, modules, layers, plugins, route middleware and the auto-import rules.
+Structure of a Nuxt 4 app: the folders, auto-imports and explicit imports, component files, pages, layouts, route middleware, plugins, layers, local modules, `nuxt.config.ts` and the generated files. The code in `server/` and what `shared/` may import, data loading, page output (head tags, images, fonts) and the Nuxt tools belong to other families of this pack.
 
 Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.
 
 ## Layout
 
-## Config and modules
-
-## Plugins and middleware
-
 ## Auto-imports
 
+## Components
+
+## Pages, layouts, middleware and plugins
+
 ## Layers
+
+## Modules and config
+
+## Generated files and project config
