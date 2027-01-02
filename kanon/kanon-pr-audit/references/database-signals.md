@@ -1,6 +1,6 @@
 # Database signals
 
-Database rules apply only when `.ai/kanon.yml` sets `database: mysql` or `database: postgresql`. The signals below only propose a value: `scripts/database-signals.mjs --framework laravel|symfony|php|node --repo <dir> (--head <sha> | --worktree)` prints the proposal as a `--note`, and no database rule is audited because of it.
+Database rules apply only when `.ai/kanon.yml` sets `database: mysql` or `database: postgresql`. The signals below only propose a value: `scripts/database-signals.mjs --framework laravel|symfony|php|node|nestjs --repo <dir> (--head <sha> | --worktree)` prints the proposal as a `--note`, and no database rule is audited because of it.
 
 How the files are read: as for the runtime signals (`runtime-signals.md`): comment lines are ignored (in `config/database.php` also a comment after code and a `/* */` block), nothing under `vendor/`, `node_modules/`, `storage/` or `var/` is read, a file over 512 KB or a line over 2000 characters is skipped, `--repo` is the top level, and `--worktree` and `--head` apply the same rules.
 

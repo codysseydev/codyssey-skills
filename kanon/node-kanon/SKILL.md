@@ -138,11 +138,12 @@ A package counts when its name is a key of `dependencies`, `devDependencies` or
 One `package.json` that lists both `next` and `@nestjs/core`: stop and ask the user which
 pack to load, as `kanon-pr-audit` does for `composer.json` plus `next`.
 
-`kanon-pr-audit` routes by the same rule, with two limits. It runs the rules of this skill
-only on a package that shows a sign of a backend, such as a `start` script that runs Node
+`kanon-pr-audit` routes by the same rule, with one limit. In the Node run it uses the rules
+of this skill only on a package that shows a sign of a backend, such as a `start` script that runs Node
 or a server package in `dependencies`; any other package gets the rules of `core-kanon`
 and `typescript-kanon` alone, so a TypeScript library is not held to slices and handlers.
-And it does not audit NestJS packages yet. `kanon-codebase-audit` does not know Node.
+A NestJS package gets a run of its own, with the rules of this skill and of `nestjs-kanon`.
+`kanon-codebase-audit` does not know Node or NestJS.
 
 ## Clash list, pack-internal
 

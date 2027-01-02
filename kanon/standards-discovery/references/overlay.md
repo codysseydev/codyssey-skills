@@ -22,7 +22,7 @@ overlay:
       - CLAUDE.md:7
 ```
 
-The file may also hold `database: mysql` or `database: postgresql`, which switches the database rules of that engine on in the audits of a Laravel, Symfony, plain PHP or Node project, and `small_tables:`, a list of the tables those rules may treat as small. Every other table that exists in production counts as large. A person sets both keys; no file of the repository switches `database` on, and this skill writes neither. `place-overlay.py place` keeps those the committed overlay already has when the new overlay has none, as it does for `runtime`. The audits read the keys at the base of a pull request, so a pull request that adds one is audited without it.
+The file may also hold `database: mysql` or `database: postgresql`, which switches the database rules of that engine on in the audits of a Laravel, Symfony, plain PHP, Node or NestJS project, and `small_tables:`, a list of the tables those rules may treat as small. Every other table that exists in production counts as large. A person sets both keys; no file of the repository switches `database` on, and this skill writes neither. `place-overlay.py place` keeps those the committed overlay already has when the new overlay has none, as it does for `runtime`. The audits read the keys at the base of a pull request, so a pull request that adds one is audited without it.
 
 ```yaml
 database: postgresql
