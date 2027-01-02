@@ -9,9 +9,9 @@
 // The signals and what each one proves are in references/runtime-signals.md.
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { blobText, git, quote, topLevel } from './app-router.mjs';
-import { nameSpan, proseText, RUNTIMES } from './findings.mjs';
+import { loadedFamilies, nameSpan, parseRules, proseText, RUNTIMES } from './findings.mjs';
 
 export const READ_LIMIT = 512 * 1024; // bytes
 // A line longer than this is not looked at: the files belong to the audited project, and every expression below is
@@ -101,10 +101,16 @@ function find(files, nameRe, lineRe) {
   return undefined;
 }
 
-// Whether the rules of a runtime value can be audited: its skill folder sits next to this one.
-const installed = (value) => existsSync(new URL(`../../${RUNTIMES[value].skill}/references`, import.meta.url));
+// Whether the rules of a runtime value can be audited: its skill sits next to this one and holds an active rule.
+function hasActiveRule(value) {
+  const { families, skill } = RUNTIMES[value];
+  const references = fileURLToPath(new URL(`../../${skill}/references`, import.meta.url));
+  if (!existsSync(references)) return false;
+  const have = loadedFamilies(parseRules([references]));
+  return families.some((family) => have.has(family));
+}
 
-export function proposal({ framework, files, names, available = installed }) {
+export function proposal({ framework, files, names, available = hasActiveRule }) {
   const hit = {};
   const add = (key, found) => {
     if (found !== undefined && hit[key] === undefined) hit[key] = typeof found === 'string' ? found : found.name;
