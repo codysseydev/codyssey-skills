@@ -4002,6 +4002,79 @@ test('option sets: for any mix of entries, the last override that matches a file
   assert.ok(withOverrides > 200, `${withOverrides} of the cases had overrides`);
 });
 
+const POOL = ['*/**', 'a*/**', '**/x/**', 'a?.ts', '**/*.ts', '*.{ts,tsx}', 'src/{a,b}/**', 'a*.ts', 'x/**/*.ts', '*/*.ts', 'b/**', '**/a*/**', '?/**', 'src/**', '*.test.ts'];
+const POOL_FILES = [
+  'a.ts', 'ax.ts', 'b/ax.ts', 'a/x.ts', 'q/ax.ts', 'x/a.ts', 'x/y/x/z.ts', 'a/x/q.ts', 'b/x/q.test.ts', 'src/a/q.ts', 'src/b/c/d.ts', 'src/c/d.ts', 'x.test.ts',
+  'a.tsx', 'b/c.tsx', 'ab/x/y.ts', 'a1.ts', 'm/n/o.ts', 'x/x/x.ts', 'q.test.ts', 'b/a1.ts',
+];
+
+// The plan read as Oxlint reads it: a file takes the last override whose globs, as written, match it. The oracle merges the
+// entries that apply to the file directly.
+test('option sets: a seeded plan over 3 or 4 atoms equals the brute-force merge, reading the globs as written', () => {
+  const next = random(90210);
+  let overrides = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const pick = () => Array.from({ length: 1 + next(2) }, () => POOL[next(POOL.length)]);
+    const contributions = Array.from({ length: 3 + next(2) }, (_, i) => ({
+      id: `X-${i}`,
+      setting: ['error', `g${i}`],
+      ...(next(3) > 0 ? { files: pick() } : {}),
+      ...(next(3) === 0 ? { exempt: pick() } : {}),
+    }));
+    const plan = planOverrides('no-restricted-globals', contributions);
+    if (plan.problems.length > 0) {
+      assert.match(plan.problems[0], /more than \d+ regions|more than \d+ globs|different files or exempt lists/);
+      continue;
+    }
+    overrides += plan.overrides.length;
+    for (const file of POOL_FILES) {
+      const want = contributions.filter((c) => inScope(file, c));
+      let got = plan.base ?? null;
+      for (const o of plan.overrides) if (o.files.some((g) => globMatches(g, file))) got = o.setting === 'off' ? null : o.setting;
+      assert.deepEqual(got, want.length === 0 ? null : mergeSettings('no-restricted-globals', want).setting, `${JSON.stringify(contributions)} on ${file}: ${JSON.stringify(plan.overrides)}`);
+    }
+  }
+  assert.ok(overrides > 300, `${overrides} overrides in all`);
+});
+
+test('option sets: a region is kept in normal form, so */** with **/*.ts and a*/** gives a.ts and b/ax.ts the right options', () => {
+  const cs = [
+    { id: 'E0', setting: ['error', 'g0'] },
+    { id: 'E1', setting: ['error', 'g1'], files: ['**/*.ts'] },
+    { id: 'E2', setting: ['error', 'g2'], files: ['*/**'] },
+    { id: 'E3', setting: ['error', 'g3'], files: ['a*/**'] },
+  ];
+  const plan = planOverrides('no-restricted-globals', cs);
+  const at = (file) => plan.overrides.filter((o) => o.files.some((g) => globMatches(g, file))).at(-1)?.setting ?? plan.base;
+  assert.deepEqual(at('a.ts'), ['error', 'g0', 'g1']);
+  assert.deepEqual(at('b/ax.ts'), ['error', 'g0', 'g1', 'g2']);
+  assert.deepEqual(at('a/x.ts'), ['error', 'g0', 'g1', 'g2', 'g3']);
+});
+
+test('option sets: a region that means the root only is written with ./, which Oxlint reads as the root and a slashless glob is not', () => {
+  assert.deepEqual(intersectGlobs(['a*.ts'], ['a*.ts']), ['./a*.ts']);
+  assert.deepEqual(parseGlob('./a*.ts'), [['a*.ts']]);
+  assert.equal(globMatches('./a*.ts', 'ab.ts'), true);
+  assert.equal(globMatches('./a*.ts', 'x/ab.ts'), false);
+  assert.equal(globMatches('a*.ts', 'x/ab.ts'), true);
+  assert.deepEqual(intersectGlobs(['**/a*.ts'], ['**/a*.ts']), ['**/a*.ts']);
+});
+
+test('globs: braces may not hold ** or mix alternatives with and without a slash, and the message says to write list items', () => {
+  for (const glob of ['{src/**,test/**}', '{src/**}', 'src/{a,**}', '{**,src}/x.ts', '{*.test.ts,src/**}', '{a/b,c}']) {
+    assert.throws(() => parseGlob(glob), (error) => error instanceof GlobError && /separate list items/.test(error.message) && error.message.includes(glob), glob);
+  }
+  for (const glob of ['*.{ts,tsx}', 'src/{a,b}/**', '{src,test}/**/*.ts', '{a/b,c/d}/**', 'src/{a/b,c}/x.ts']) assert.doesNotThrow(() => parseGlob(glob), glob);
+});
+
+test('option sets: a region that needs too many globs is a named problem, and it comes fast', () => {
+  const mk = (i) => ({ id: `E${i}`, setting: ['error', `g${i}`], files: [`{a,b,c,d}/{e,f,g,h}/{i,j,k,l}/x${i}*/**`, `**/{a,b,c,d}*/{e,f,g,h}*/*${i}*.ts`], exempt: [`{a,b,c,d}/*${i}.test.ts`] });
+  const started = Date.now();
+  const plan = planOverrides('no-restricted-globals', [0, 1, 2, 3].map(mk));
+  assert.ok(Date.now() - started < 20_000, `${Date.now() - started} ms`);
+  assert.ok(plan.problems.length === 0 || /more than \d+ globs|more than \d+ regions/.test(plan.problems[0]), plan.problems.join());
+});
+
 test('option sets: one entry with an exempt list keeps that list as one override, and the base holds the rest', () => {
   const plan = planOverrides('no-console', [{ id: 'A-1', setting: 'error', exempt: ['**/*.test.ts', '**/*.stories.tsx'] }]);
   assert.deepEqual(plan, { base: 'error', baseIds: ['A-1'], overrides: [{ files: ['**/*.test.ts', '**/*.stories.tsx'], setting: 'off', ids: [] }], problems: [] });
@@ -4577,6 +4650,43 @@ test('guard rows: every row compiled alone passes tsc in a nestjs project, so no
   const run = spawnSync(install.bin('tsc'), ['-p', 'tsconfig.json', '--pretty', 'false'], { cwd: dir, encoding: 'utf8' });
   assert.equal(run.stdout, '', run.stdout.slice(0, 2000));
   assert.equal(run.status, 0);
+});
+
+test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts and a root-only region', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+  const install = sharedInstall();
+  const dir = mkdtempSync(path.join(install.dir, 'plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = ['a.ts', 'ax.ts', 'b/ax.ts', 'a/x.ts', 'q/ax.ts', 'x/a.ts', 'b/c.tsx', 'ab/x/y.ts'];
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), 'export const x = window;\n');
+  }
+  const cs = [
+    { id: 'E0', setting: ['error', 'g0'] },
+    { id: 'E1', setting: ['error', 'g1'], files: ['**/*.ts'] },
+    { id: 'E2', setting: ['error', 'g2'], files: ['*/**'] },
+    { id: 'E3', setting: ['error', 'g3'], files: ['a*/**'] },
+    { id: 'E4', setting: ['error', 'g4'], files: ['./a*.ts'] },
+  ];
+  const plan = planOverrides('no-restricted-globals', cs);
+  assert.deepEqual(plan.problems, []);
+  const toOptions = (setting) => ['error', ...setting.slice(1).map((name) => ({ name, message: name }))];
+  const config = {
+    categories: { correctness: 'off' },
+    plugins: [],
+    rules: { 'no-restricted-globals': toOptions(plan.base) },
+    overrides: plan.overrides.map((o) => ({ files: o.files, rules: { 'no-restricted-globals': o.setting === 'off' ? 'off' : toOptions(o.setting) } })),
+  };
+  writeFileSync(path.join(dir, 'oxlint.json'), JSON.stringify(config));
+  // The globals g0..g4 are not real names, so the proof uses one file per name: each file uses every name.
+  for (const file of files) writeFileSync(path.join(dir, file), ['g0', 'g1', 'g2', 'g3', 'g4'].map((n) => `export const v${n} = ${n};\n`).join(''));
+  const run = spawnSync(install.bin('oxlint'), ['-c', 'oxlint.json', '--format', 'json', '--no-ignore', ...files], { cwd: dir, encoding: 'utf8' });
+  const report = JSON.parse(run.stdout);
+  for (const file of files) {
+    const got = report.diagnostics.filter((d) => d.filename === file).map((d) => /'(g\d)'|"(g\d)"|\b(g\d)\b/.exec(d.message)?.slice(1).find(Boolean)).sort();
+    const want = cs.filter((c) => inScope(file, c)).flatMap((c) => c.setting.slice(1)).sort();
+    assert.deepEqual(got, want, `${file}: ${JSON.stringify(plan.overrides)}`);
+  }
 });
 
 test('Node proofs: a whole fragment that loses a zone ban leaves the entry unproven, with the stack in the reason', { skip: needsRegistry(), timeout: 300_000 }, () => {

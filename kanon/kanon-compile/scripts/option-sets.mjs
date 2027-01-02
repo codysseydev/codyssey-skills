@@ -32,20 +32,46 @@ export function expandBraces(glob) {
 export function parseGlob(glob) {
   if (typeof glob !== 'string' || glob === '') throw new GlobError('a glob must be a non-empty string');
   if (UNSUPPORTED.test(glob)) throw new GlobError(`${glob} uses glob syntax that is not supported (only *, ?, ** as a whole segment and {a,b})`);
-  return [...new Set(expandBraces(glob).map((alt) => {
+  checkBraces(glob);
+  // A leading `./` anchors a glob without a slash to the root, which is the only way to write "the root only".
+  const anchored = glob.startsWith('./');
+  const body = anchored ? glob.slice(2) : glob;
+  return [...new Set(expandBraces(body).map((alt) => {
     if (alt === '' || alt.startsWith('/') || alt.endsWith('/') || alt.includes('//')) throw new GlobError(`${glob} has an empty path segment`);
     let segments = alt.split('/');
     for (const segment of segments) {
       if (segment === '.' || segment === '..') throw new GlobError(`${glob} has a "${segment}" segment`);
       if (segment.includes('**') && segment !== '**') throw new GlobError(`${glob} has ** inside a segment (it must be a whole segment)`);
     }
-    if (segments.length === 1 && segments[0] !== '**') segments = ['**', ...segments];
+    if (!anchored && segments.length === 1 && segments[0] !== '**') segments = ['**', ...segments];
     if (segments.at(-1) === '**') segments.push('*');
     return segments.filter((s, i) => !(s === '**' && segments[i - 1] === '**')).join('/');
   }))].map((text) => text.split('/'));
 }
 
-const textOf = (segments) => segments.join('/').replace(/^\*\*\/\*$/, '**').replace(/\/\*\*\/\*$/, '/**');
+// Oxlint 1.94.0 does not read `**` inside braces as several segments, and it anchors a brace glob as a whole when an
+// alternative has a slash. So braces hold alternatives of one segment part, or all of them have a slash.
+function checkBraces(glob) {
+  const groups = [...glob.matchAll(/\{([^{}]*)\}/g)];
+  const outside = glob.replace(/\{[^{}]*\}/g, '');
+  for (const [, inner] of groups) {
+    const alternatives = inner.split(',');
+    if (alternatives.some((alt) => alt.includes('**'))) {
+      throw new GlobError(`${glob} has ** inside braces, which Oxlint does not read as several folders; write separate list items`);
+    }
+    const slashes = alternatives.map((alt) => alt.includes('/'));
+    if (!outside.includes('/') && slashes.some(Boolean) && !slashes.every(Boolean)) {
+      throw new GlobError(`${glob} has braces with alternatives that do and do not hold a slash, and Oxlint anchors the whole glob when one does; write separate list items`);
+    }
+  }
+}
+
+// A region as the glob to write: `x/**/*` is `x/**` and `**/*` is `**`. One segment that is no `**` is the root only, and a
+// glob without a slash would match at any depth, so it gets `./` in front.
+const textOf = (segments) => {
+  const text = segments.join('/').replace(/^\*\*\/\*$/, '**').replace(/\/\*\*\/\*$/, '/**');
+  return segments.length === 1 && segments[0] !== '**' ? `./${text}` : text;
+};
 
 // Union of the per-branch results, without repeats.
 const union = (...lists) => [...new Set(lists.flat())];
@@ -94,12 +120,15 @@ const intersectPaths = intersector({
   both: segmentIntersection,
 });
 
-// The files that match one of `as` and one of `bs`, as a list of globs (empty when no file does). Each side is the
-// result of `parseGlob` joined, a list of glob texts in normal form.
-export function intersectGlobs(as, bs) {
+// The files that match one of `as` and one of `bs`, as normal forms: glob texts whose segments the planner can feed back
+// in. Each side is a list of normal forms (`parseGlob` joined).
+export function intersectNormal(as, bs) {
   const split = (text) => text.split('/');
-  return union(as.flatMap((a) => bs.flatMap((b) => intersectPaths(split(a), split(b))))).map((text) => textOf(split(text)));
+  return union(as.flatMap((a) => bs.flatMap((b) => intersectPaths(split(a), split(b)))));
 }
+
+// The same as globs to write, in display form.
+export const intersectGlobs = (as, bs) => intersectNormal(as, bs).map((text) => textOf(text.split('/')));
 
 // Whether a path (slashes, no leading slash) is matched by the glob, by the same model as `intersectGlobs`.
 export function globMatches(glob, file) {
@@ -212,6 +241,7 @@ export function withMessages(rule, setting, id, text) {
 
 export const REGION_CAP = 256;
 const MAX_ATOMS = 12;
+export const REGION_GLOB_CAP = 64;
 
 // contributions: `{ id, setting, files?, exempt? }` in entry order, `files` and `exempt` being lists of globs.
 // Returns `{ base, overrides, problems }`: `base` is the merged setting of the entries that apply to every file not
@@ -247,7 +277,8 @@ export function planOverrides(rule, contributions, { cap = REGION_CAP } = {}) {
     }
     return { setting: merged.setting, ids: applies.map((r) => r.id) };
   };
-  const keyOf = (mask, cache = new Map()) => {
+  const cache = new Map();
+  const keyOf = (mask) => {
     if (!cache.has(mask)) cache.set(mask, JSON.stringify(settingOf(mask).setting));
     return cache.get(mask);
   };
@@ -269,10 +300,13 @@ export function planOverrides(rule, contributions, { cap = REGION_CAP } = {}) {
       const low = mask & -mask;
       const lowBit = 31 - Math.clz32(low);
       const rest = mask & ~low;
-      const region = rest === 0 ? atoms[lowBit].globs : intersectGlobs(regions.get(rest), atoms[lowBit].globs);
+      const region = rest === 0 ? atoms[lowBit].globs : intersectNormal(regions.get(rest), atoms[lowBit].globs);
       if (region.length === 0) {
         empty.add(mask);
         continue;
+      }
+      if (region.length > REGION_GLOB_CAP) {
+        return { base: base.setting ?? undefined, baseIds: base.ids, overrides: [], problems: [`${rule}: the files and exempt lists of its entries overlap in a region that needs more than ${REGION_GLOB_CAP} globs`] };
       }
       visited += 1;
       if (visited > cap) {
@@ -281,7 +315,7 @@ export function planOverrides(rule, contributions, { cap = REGION_CAP } = {}) {
       regions.set(mask, region);
       if (parents.every((p) => keyOf(p) === keyOf(mask))) continue;
       const { setting, ids } = settingOf(mask);
-      emitted.push({ files: size === 1 ? atoms[lowBit].list : region, setting: setting ?? 'off', ids, globs: region });
+      emitted.push({ files: size === 1 ? atoms[lowBit].list : region.map((text) => textOf(text.split('/'))), setting: setting ?? 'off', ids, globs: region });
     }
   }
   // An override with the same files as a later one never wins. Neighbours with one setting are one override.
