@@ -1,6 +1,7 @@
 ---
 paths:
   - '**/*.go'
+  - '**/*.sql'
 ---
 
 # Go concurrency

@@ -507,6 +507,15 @@
         "missingType.iterableValue"
       ]
     },
+    "OSW-004": {
+      "draft": "Needs a disallowed-calls item for Octane tick() and for interval() of the octane cache store, allowed in service providers, and probes for both. octane-swoole is in no stack yet."
+    },
+    "OSW-006": {
+      "draft": "Needs a disallowedFunctionCalls item for sleep(), usleep(), time_nanosleep() and time_sleep_until(), allowed in console commands and queued jobs. octane-swoole is in no stack yet."
+    },
+    "OSW-007": {
+      "draft": "Needs a disallowedFunctionCalls item for exit() and die(), allowed in console commands. octane-swoole is in no stack yet."
+    },
     "PERF-003": {
       "rules": [
         {
@@ -674,6 +683,18 @@
     },
     "PHP-043": {
       "draft": "Needs a custom PHPStan rule. It checks the name of a method that carries #[Test]."
+    },
+    "RUN-001": {
+      "draft": "Needs a custom PHPStan rule: a write to a static property or a static variable outside boot() and register() of a service provider. runtime-octane is in no stack yet."
+    },
+    "RUN-002": {
+      "draft": "Needs a custom PHPStan rule: a container type in the constructor of a class that is bound as a singleton. runtime-octane is in no stack yet."
+    },
+    "RUN-003": {
+      "draft": "Needs a custom PHPStan rule: a request type in the constructor of a class that is bound as a singleton. runtime-octane is in no stack yet."
+    },
+    "RUN-004": {
+      "draft": "Needs a custom PHPStan rule: the config repository in the constructor of a class that is bound as a singleton. runtime-octane is in no stack yet."
     },
     "SYM-001": {
       "disallowed": {

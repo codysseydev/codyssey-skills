@@ -4,7 +4,7 @@ Runtime rules apply only when `.ai/kanon.yml` sets `runtime`. The signals below 
 
 A repo often cannot tell worker mode from classic mode. The worker setting can live in the deploy platform, `FRANKENPHP_WORKER` and `LARAVEL_OCTANE` exist only at runtime, Octane fills its Caddyfile from a stub when it starts, and `octane:install` adds `rr`, `.rr.yaml`, `frankenphp`, `frankenphp-worker.php` and `**/caddy` to `.gitignore`, so a fresh clone usually lacks those files. A file that is missing proves nothing.
 
-How the files are read: comment lines are ignored (`#` in Dockerfiles, Caddyfiles, compose and env files; `//`, `#` and block comments in PHP), only the root `composer.json` and `composer.lock` count, nothing under `vendor/`, `node_modules/`, `storage/` or `var/` is read, a file over 512 KB or a line over 2000 characters is skipped, and `--worktree` and `--head` apply the same rules. The script prints a proposal only for a value whose skill is installed next to it, because a key whose rules do not exist yet would audit nothing.
+How the files are read: comment lines are ignored (`#` in Dockerfiles, Caddyfiles, compose and env files; `//`, `#` and block comments in PHP), only the root `composer.json` and `composer.lock` count, nothing under `vendor/`, `node_modules/`, `storage/` or `var/` is read, a file over 512 KB or a line over 2000 characters is skipped, and `--worktree` and `--head` apply the same rules. The script prints a proposal only for a value whose skill is installed next to it and holds an active rule, because a key without an active rule would audit nothing.
 
 | Proposes | Signal | Strength | Source |
 |---|---|---|---|

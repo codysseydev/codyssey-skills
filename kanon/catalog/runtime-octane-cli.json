@@ -1,0 +1,153 @@
+{
+  "family": "runtime-octane-cli",
+  "title": "Octane on servers that use the PHP CLI",
+  "intro": [
+    "Rules for a Laravel app on Octane with Swoole or RoadRunner. Both run their workers as processes of the PHP command line (CLI). The skills for these two servers carry them, and the skill for FrankenPHP does not.",
+    "A worker is a PHP process that boots the app once and then answers many requests. A server runs several workers next to each other."
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "Workers and the web server",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "RUN-014",
+          "family": "runtime-octane-cli",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "Workers do not share memory.",
+          "rule": "Code **MUST NOT** expect a value in a PHP variable, a static property or a singleton to be there in another worker. Data that all workers need goes into the database, Redis or another store outside the PHP process.",
+          "why": "each worker is a process with its own memory, and a visitor can reach a different worker on each request. A counter or a lock in a variable is then wrong as soon as there are two workers. On Swoole an Octane table or the Octane cache is such a store too. Measured on Octane 2.28.0 with Swoole 6.3.3: with two workers, each one counted its own 1, 2, 3, 4.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "static $",
+              "self::$",
+              "static::$"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer asks for each counter, cache, lock or rate limit that lives in PHP memory whether it is still right with two workers.",
+              "status": "draft"
+            }
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/README.md#L36",
+              "quote": "Ordinary PHP variables are not shared between worker processes; use IPC, `Table`, or external storage when data must be shared.",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#tables",
+              "quote": "the data in these tables can be accessed by all workers on the server",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-015",
+          "family": "runtime-octane-cli",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "`isValid()` is not a security check.",
+          "rule": "Code **SHOULD NOT** rely on `isValid()` of an uploaded file as proof that the file came from the visitor. Check the type and the size of the file in the Form Request.",
+          "why": "`isValid()` normally asks PHP whether the file was uploaded. The PHP CLI cannot answer that, so Octane replaces the question with one that always says yes. Only the error code of the upload is then checked. The replacement sits in the namespace of Symfony, so the global `is_uploaded_file()` is unchanged. Measured on Octane 2.28.0 with Swoole 6.3.3: `isValid()` said yes for `/etc/passwd`, and the global `is_uploaded_file()` said no.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "->isValid()",
+              "UploadedFile"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer looks at each `isValid()` call on an uploaded file and checks that the Form Request validates type and size.",
+              "status": "draft"
+            }
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/fixes/fix-symfony-file-validation.php#L10",
+              "quote": "return true;",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/EnsureUploadedFilesAreValid.php#L14",
+              "quote": "if (! function_exists('\\\\Symfony\\\\Component\\\\HttpFoundation\\\\File\\\\is_uploaded_file')) {",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-016",
+          "family": "runtime-octane-cli",
+          "scope": "php-runtime",
+          "keyword": "MUST",
+          "title": "Octane sits behind a web server.",
+          "rule": "In production the Octane server **MUST** sit behind a web server such as Nginx or Apache, or behind a load balancer that handles HTTPS. Octane itself listens on an address that visitors cannot reach.",
+          "why": "the web server handles HTTPS and sends static files without using a worker. Inferred from the Swoole part of Octane and not run: it takes headers such as `REMOTE_ADDR` from the request as they come, so a visitor who reaches that server directly can choose the IP address the app sees.",
+          "detect": {
+            "paths": [
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "--host=0.0.0.0",
+              "proxy_pass",
+              "--port=80",
+              "--port=443"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer finds the web server or load balancer in front of Octane and checks the host and port that Octane listens on. A container may listen on `0.0.0.0` when its port is not published.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "; supervisor: octane.conf. Visitors reach Octane directly.\n[program:octane]\ncommand=php /srv/shop/artisan octane:start --host=0.0.0.0 --port=80\nautorestart=true",
+            "good": "; supervisor: octane.conf\n[program:octane]\ncommand=php /srv/shop/artisan octane:start --host=127.0.0.1 --port=8000\nautorestart=true\n\n# nginx: shop.conf. The TLS certificate lines are left out.\nserver {\n    listen 443 ssl;\n    server_name shop.example;\n    root /srv/shop/public;\n\n    location /index.php {\n        try_files /not_exists @octane;\n    }\n\n    location / {\n        try_files $uri @octane;\n    }\n\n    location @octane {\n        proxy_http_version 1.1;\n        proxy_set_header Host $http_host;\n        proxy_set_header Scheme $scheme;\n        proxy_set_header SERVER_PORT $server_port;\n        proxy_set_header REMOTE_ADDR $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_pass http://127.0.0.1:8000;\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#serving-your-application-via-nginx",
+              "quote": "you should serve your Octane application behind a traditional web server such as Nginx or Apache",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#serving-your-application-via-nginx",
+              "quote": "as well as manage your SSL certificate termination",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Swoole/Actions/ConvertSwooleRequestToIlluminateRequest.php#L85",
+              "quote": "// Exact \"REMOTE_ADDR\" headers come from the proxy, so they take precedence over \"Remote-Addr\"...",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}

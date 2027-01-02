@@ -5,15 +5,20 @@
     "**/go.mod",
     "**/go.sum",
     "**/go.work",
-    "**/.golangci.yml",
+    "**/.golangci.y*ml",
     "**/kanon.golangci.yml",
     "**/sqlc.yaml",
     "**/.env.example",
-    "**/docker-compose*.yml",
-    "**/Dockerfile",
+    "**/docker-compose*.y*ml",
+    "**/compose*.y*ml",
+    "**/Dockerfile*",
     ".factory/recipe.yml",
     ".github/**",
-    "**/scripts/**"
+    "**/scripts/**",
+    "**/*.sh",
+    "**/*.go",
+    "**/Makefile",
+    "**/tools/**"
   ],
   "render_notes": true,
   "intro": [
@@ -344,18 +349,25 @@
           "family": "go-tooling",
           "scope": "go",
           "keyword": "MUST",
-          "title": "The gate runs `govulncheck ./...` with its default output.",
-          "rule": "The last step of the gate **MUST** run the pinned `govulncheck ./...` with its default text output: `go tool -modfile=tools/go.mod govulncheck ./...`. A finding is fixed by raising the version of the dependency, or the `toolchain` line when the finding is in the standard library. While no fixed version exists, the code stops calling the affected function or drops the dependency, and the step stays on.",
-          "why": "with `-format json`, `-format sarif` or `-format openvex` govulncheck exits 0 whatever it finds, so a gate with one of these formats always passes. Wrong: `go tool -modfile=tools/go.mod govulncheck -format sarif ./...`. Right: `go tool -modfile=tools/go.mod govulncheck ./...`.",
+          "title": "The gate runs `govulncheck ./...` and fails on a finding.",
+          "rule": "The last step of the gate **MUST** fail the build on a vulnerability that the code calls: `go tool -modfile=tools/go.mod govulncheck ./...` with its default text output. A finding is fixed by raising the version of the dependency, or the `toolchain` line when the finding is in the standard library, or the code stops calling the function or drops the dependency. Only when no fixed version exists and the call cannot go, a finding can be accepted until a set day: `tools/vulngate/accepted.txt` holds one line for it with the id, the last day and the reason, and `go run tools/vulngate/main.go` takes the place of the plain step. That program of the project runs govulncheck with `-format json`, and it fails for a finding with a called function that the file does not list, an entry whose day has passed, an entry without a reason, a listed finding that has a fixed version, and a govulncheck run that fails or whose output cannot be read to the end.",
+          "why": "with `-format json`, `-format sarif` or `-format openvex` govulncheck exits 0 whatever it finds, so a gate that runs it in one of these formats alone always passes. govulncheck cannot silence a finding, so a vulnerability without a fixed version would block every merge until somebody switches the step off. The program reads the JSON stream itself and sets the exit code. It counts the findings whose trace names a called function, which are the findings that the text mode fails on, and a vulnerable package that is only imported counts in neither. A listed finding that gets a fixed version fails too, because the acceptance is for findings without a fix. The day is the last day that the acceptance holds, counted in UTC. Wrong: `go tool -modfile=tools/go.mod govulncheck -format sarif ./...` as the step, and the line `GO-2027-0001 2027-06-30` with no reason. Right: `go tool -modfile=tools/go.mod govulncheck ./...` while nothing is accepted, and after that the line `GO-2027-0001 2027-06-30 no fixed version yet, the function gets input only from our own admin tool` with the step `go run tools/vulngate/main.go`.",
           "checks": [
             {
               "tool": "govulncheck",
-              "coverage": "known vulnerabilities in functions that the code can reach, the standard library included. The tool looks them up at `vuln.go.dev`, so the step needs the network. There is no documented way to silence a finding.",
+              "coverage": "known vulnerabilities in functions that the code can reach, the standard library included. The tool looks them up at `vuln.go.dev`, so the step needs the network. There is no documented way to silence a finding in govulncheck itself. Code that is reached only through `reflect` is not seen.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks, for each line of `tools/vulngate/accepted.txt`, whether no fixed version exists, whether the call cannot go, whether the reason is true and whether the day is near. `go build ./...` does not compile `tools/vulngate`, because `tools/` is a Go module of its own.",
               "status": "draft"
             }
           ],
           "sources": [
             "Command govulncheck, Exit codes https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck#hdr-Exit_codes",
+            "Command govulncheck, Limitations https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck#hdr-Limitations",
+            "Package govulncheck, JSON message types https://pkg.go.dev/golang.org/x/vuln/internal/govulncheck",
             "Go, Vulnerability Management https://go.dev/doc/security/vuln/"
           ],
           "from": "new",

@@ -1,7 +1,8 @@
 ---
 paths:
-  - '**/internal/**/*.go'
-  - '**/cmd/**/*.go'
+  - '**/*.go'
+  - '**/*.sql'
+  - '**/sqlc.yaml'
 ---
 
 <!-- Generated from kanon/catalog/go-isolation.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

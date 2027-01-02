@@ -71,5 +71,9 @@
   { "family": "sql-migrations", "prefix": "SQL", "shared": true },
   { "family": "mysql-migrations", "prefix": "MYSQL", "reference": "kanon/mysql-kanon/references/mysql-migrations.md", "include": ["sql-migrations"] },
   { "family": "postgresql-migrations", "prefix": "PGSQL", "reference": "kanon/postgresql-kanon/references/postgresql-migrations.md", "include": ["sql-migrations"] },
+  { "family": "runtime-octane", "prefix": "RUN", "shared": true },
+  { "family": "runtime-octane-cli", "prefix": "RUN", "shared": true },
+  { "family": "runtime-server", "prefix": "RUN", "shared": true },
+  { "family": "octane-swoole", "prefix": "OSW", "reference": "kanon/laravel-octane-swoole-kanon/references/octane-swoole.md", "include": ["runtime-octane", "runtime-octane-cli", "runtime-server"] },
   { "family": "core", "reference": "kanon/core-kanon/references/core.md", "view": "language-agnostic" }
 ]

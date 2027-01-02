@@ -1,6 +1,7 @@
 ---
 paths:
   - '**/*.go'
+  - '**/*.sql'
 ---
 
 <!-- Generated from kanon/catalog/go-concurrency.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

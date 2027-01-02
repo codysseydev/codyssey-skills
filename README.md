@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`, with `node-kanon-audit` as a pointer to the audit), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), a Nuxt overlay on `vue-kanon` (`nuxt-kanon`, skeleton only), the Go rules (`go-kanon`, skeleton only), the database rules for MySQL and for PostgreSQL (`mysql-kanon` and `postgresql-kanon`, skeletons only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`, with `node-kanon-audit` as a pointer to the audit), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), a Nuxt overlay on `vue-kanon` (`nuxt-kanon`, skeleton only), the Go rules (`go-kanon`, skeleton only), the database rules for MySQL and for PostgreSQL (`mysql-kanon` and `postgresql-kanon`, skeletons only), the rules for Laravel Octane on Swoole (`laravel-octane-swoole-kanon`, candidates only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -75,6 +75,14 @@ Five folders, five different jobs:
 - `postgresql-kanon`: the same for PostgreSQL 17 to 19, with `postgresql-migrations.md`,
   `/postgresql-kanon` and `database: postgresql`. The rules that hold for both engines are written
   once, in `kanon/catalog/sql-migrations.json`, and generated into both rule files.
+- `laravel-octane-swoole-kanon`: the rules for a Laravel app on Octane with the Swoole or Open
+  Swoole server, where the app stays in memory between requests. It can be loaded with
+  `/laravel-octane-swoole-kanon`, next to `laravel-kanon` and `php-kanon`. Its rule file
+  (`octane-swoole.md`) is generated from the catalog and holds headings only: the first rules
+  (#294) are candidates, and the file shows active rules only. Rules that hold for more than one
+  runtime are written once, in the `runtime-*` families, and generated into the file of each skill
+  that carries them. No rule is active, so the audits check none of them today; #302 adds the
+  auditors.
 - `nextjs-kanon`: the Kanon for the Next.js frontend of a product with its own API. Its
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
@@ -106,9 +114,9 @@ Five folders, five different jobs:
 - `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next
   to `vue-kanon`, `typescript-kanon` and `core-kanon`. Its five rule files (`nuxt-structure.md`,
   `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`, `nuxt-page.md`) are generated from the catalog
-  and hold no rules yet. #395, #397, #398 and #387 added the `nuxt-structure`, `nuxt-server`,
-  `nuxt-tooling` and `nuxt-page` entries as `candidate`, and #396 adds the entries of `nuxt-data`; a
-  rule shows in its file once its entry is `active`. `references/index.md` also lists the statements in
+  and hold no rules yet. #395, #396, #397, #398 and #387 added the `nuxt-structure`, `nuxt-data`,
+  `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries as `candidate`; a rule shows in its file once
+  its entry is `active`. `references/index.md` also lists the statements in
   upstream skills and docs that a rule could contradict. `kanon-pr-audit` audits a Nuxt app the way
   it audits a Vue app (#399).
 - `vue-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/vue-kanon-audit`. It covers
@@ -146,7 +154,7 @@ generated from them and say so on line 1. Do not edit them by hand.
   family's prefix. Prefixes are in `kanon/catalog/families.json`, for example `ORCH-038`.
   The 12 `symfony-*` families share the prefix `SYM` and one run of numbers, so the next
   number is the highest `SYM-` number in all of them plus one. `SQL`, `MYSQL` and `PGSQL` work the
-  same way for the `sql-*`, `mysql-*` and `postgresql-*` families.
+  same way for the `sql-*`, `mysql-*` and `postgresql-*` families, and `RUN` for the `runtime-*` families.
   IDs are never reused.
 - Change a rule: edit its entry. Its ID stays.
 - Deprecate a rule: set `"status": "deprecated"`. Never delete an entry. The generator
@@ -325,6 +333,8 @@ Install `node-kanon` next to `core-kanon` and `typescript-kanon`, and `kanon-pr-
 project.
 Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`.
 Install `go-kanon` next to `core-kanon`, whose `references/` it reads.
+Install `laravel-octane-swoole-kanon` next to `laravel-kanon` and `php-kanon`, whose `references/` it reads, and `core-kanon`,
+which `php-kanon` reads.
 Install `mysql-kanon` or `postgresql-kanon`, the one for the project's database, next to the skill of the
 backend framework.
 Install `vue-kanon` next to `core-kanon` and `typescript-kanon`, because it reads files from their
@@ -334,7 +344,7 @@ Install `nuxt-kanon` next to `vue-kanon`, `typescript-kanon` and `core-kanon`, w
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
-`laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
+`laravel-kanon-audit`, `laravel-octane-swoole-kanon`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
 `node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `vue-kanon-audit`, `nuxt-kanon`, `go-kanon`, `mysql-kanon`, `postgresql-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
@@ -455,7 +465,7 @@ node playbooks/scripts/install.mjs --source . --project <client brain folder> --
 
 The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
 the reference files that the catalog's paths point at, except those of `vue-kanon`,
-`nuxt-kanon`, `go-kanon`, `mysql-kanon` and `postgresql-kanon`, which hold no active rule
+`nuxt-kanon`, `go-kanon`, `mysql-kanon`, `postgresql-kanon` and `laravel-octane-swoole-kanon`, which hold no active rule
 yet. The skill refuses a Kanon folder inside the
 repo it reads or inside its work folder, so install it in the client's brain folder (your notes for
 that client), not in the client repo and not in the work folder.

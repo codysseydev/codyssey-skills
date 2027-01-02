@@ -1,7 +1,7 @@
 ---
 paths:
-  - '**/internal/**/*.go'
-  - '**/cmd/**/*.go'
+  - '**/*.go'
+  - '**/queries/**/*.sql'
 ---
 
 # Go HTTP

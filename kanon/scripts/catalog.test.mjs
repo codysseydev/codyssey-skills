@@ -852,7 +852,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 73);
+  assert.equal(families.length, 77);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -872,9 +872,10 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/nuxt-kanon/references',
     'kanon/mysql-kanon/references',
     'kanon/postgresql-kanon/references',
+    'kanon/laravel-octane-swoole-kanon/references',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon', 'vue-kanon', 'go-kanon', 'nuxt-kanon', 'mysql-kanon', 'postgresql-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon', 'vue-kanon', 'go-kanon', 'nuxt-kanon', 'mysql-kanon', 'postgresql-kanon', 'laravel-octane-swoole-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
     for (const m of text.matchAll(/`(?:\.\.\/core-kanon\/)?(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
   }
@@ -1682,6 +1683,143 @@ test('mysql-kanon and postgresql-kanon carry the same overlap table, and every I
     for (const name of readdirSync(path.join(repoRoot, dir))) if (name.endsWith('.md')) idsIn(read(repoRoot, `${dir}/${name}`)).forEach((id) => known.add(id));
   }
   assert.deepEqual([...named].filter((id) => !known.has(id)), []);
+});
+
+// ---- the runtime families: several shared families use the prefix RUN ------------------------
+
+const runtimeEntry = (id, family) => ({ id, family, scope: 'php-runtime', keyword: 'MUST', rule: `**MUST** planted rule ${id}.`, status: 'active' });
+const runtimeCatalog = (family, entries) => ({ family, title: `Title of ${family}`, intro: [], sections: [{ heading: 'Rules', intro: [], list: 'bullet', entries }] });
+const runtimeShared = (family) => ({ family, prefix: 'RUN', shared: true });
+// Adds rows to families.json and writes one catalog file for each, with the given IDs.
+const plantRuntime = (root, planted) => {
+  const rows = readJson(root, 'kanon/catalog/families.json');
+  writeJson(root, 'kanon/catalog/families.json', [...rows, ...planted.map(([row]) => row)]);
+  for (const [row, ...ids] of planted) {
+    writeJson(root, `kanon/catalog/${row.family}.json`, runtimeCatalog(row.family, ids.map((id) => runtimeEntry(id, row.family))));
+  }
+};
+
+test('runtime families: RUN may be shared by the runtime-* shared families, and by no family with another name', (t) => {
+  const withRows = (planted) => {
+    const root = makeRoot(t);
+    plantRuntime(root, planted);
+    return root;
+  };
+  const one = [runtimeShared('runtime-zz-one'), 'RUN-901'];
+
+  const shared = withRows([one, [runtimeShared('runtime-zz-two'), 'RUN-902']]);
+  const gen = run(shared, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  const ok = run(shared, 'check');
+  assert.equal(ok.status, 0, ok.out);
+
+  for (const family of ['zz-queues', 'zz-runtime-queues', 'runtimezz']) {
+    const other = [runtimeShared(family), 'RUN-903'];
+    for (const planted of [[one, other], [other, one]]) {
+      const refused = run(withRows(planted), 'check');
+      assert.equal(refused.status, 1, family);
+      assert.ok(refused.lines.some((l) => l.includes('duplicate prefix "RUN"')), refused.out);
+    }
+  }
+});
+
+test('runtime families: each skill family gets the runtime families it includes, in the order of include', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kanon-runtime-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'kanon', 'catalog'), { recursive: true });
+  cpSync(path.join(repoRoot, 'kanon', 'catalog', 'schema.json'), path.join(root, 'kanon', 'catalog', 'schema.json'));
+  writeJson(root, 'kanon/catalog/families.json', []);
+  const skill = (family, prefix, include) => ({ family, prefix, reference: `kanon/zz/references/${family}.md`, include });
+  plantRuntime(root, [
+    [skill('one', 'ONE', ['runtime-bb', 'runtime-aa']), 'ONE-001'],
+    [skill('two', 'TWO', ['runtime-aa']), 'TWO-001'],
+    [runtimeShared('runtime-aa'), 'RUN-001'],
+    [runtimeShared('runtime-bb'), 'RUN-002'],
+  ]);
+
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  const first = read(root, 'kanon/zz/references/one.md');
+  const second = read(root, 'kanon/zz/references/two.md');
+  assert.deepEqual(idsIn(first), ['ONE-001', 'RUN-002', 'RUN-001']);
+  assert.deepEqual(idsIn(second), ['TWO-001', 'RUN-001']);
+  assert.ok(first.indexOf('## Title of runtime-bb') < first.indexOf('## Title of runtime-aa'), first);
+  assert.ok(!second.includes('runtime-bb'), second);
+  const header = first.split('\n')[0];
+  for (const family of ['one', 'runtime-aa', 'runtime-bb']) assert.ok(header.includes(`kanon/catalog/${family}.json`), header);
+  const carriers = (id) => readJson(root, DETECT).rules.filter((r) => r.id === id).map((r) => r.family);
+  assert.deepEqual(carriers('RUN-001'), ['one', 'two']);
+  assert.deepEqual(carriers('RUN-002'), ['one']);
+  const checked = run(root, 'check');
+  assert.equal(checked.status, 0, checked.out);
+});
+
+test('runtime families: an entry that moves between runtime families keeps its ID, and deleting it fails check --base', (t) => {
+  const from = 'kanon/catalog/runtime-zz-from.json';
+  const to = 'kanon/catalog/runtime-zz-to.json';
+  const dir = makeRepo(t);
+  plantRuntime(dir, [
+    [runtimeShared('runtime-zz-from'), 'RUN-901', 'RUN-902'],
+    [runtimeShared('runtime-zz-to'), 'RUN-903'],
+  ]);
+  const gen = run(dir, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  const base = commit(dir, 'base');
+
+  const source = readJson(dir, from);
+  const { sec, e } = find(source, 'RUN-902');
+  const [entry] = sec.entries.splice(e, 1);
+  writeJson(dir, from, source);
+  const target = readJson(dir, to);
+  target.sections[0].entries.push({ ...entry, family: 'runtime-zz-to' });
+  writeJson(dir, to, target);
+  assert.equal(run(dir, 'generate').status, 0);
+  const moved = run(dir, 'check', '--base', base);
+  assert.equal(moved.status, 0, moved.out);
+
+  target.sections[0].entries.pop();
+  writeJson(dir, to, target);
+  assert.equal(run(dir, 'generate').status, 0);
+  assert.equal(run(dir, 'check').status, 0, 'without --base the removal is not a problem');
+  const deleted = run(dir, 'check', '--base', base);
+  assert.equal(deleted.status, 1, deleted.out);
+  assert.equal(deleted.lines.length, 1, deleted.out);
+  assert.ok(deleted.lines[0].includes('RUN-902') && deleted.lines[0].includes(from), deleted.out);
+});
+
+test('runtime families: the Octane on Swoole files hold candidates with a source, and only an active rule reaches the reference', (t) => {
+  const reference = 'kanon/laravel-octane-swoole-kanon/references/octane-swoole.md';
+  const shared = ['runtime-octane', 'runtime-octane-cli', 'runtime-server'];
+  const fileOf = (family) => `kanon/catalog/${family}.json`;
+  const entriesOf = (family) => readJson(repoRoot, fileOf(family)).sections.flatMap((s) => s.entries).filter((e) => e.id);
+  const numbers = (entries) => entries.map((e) => Number(e.id.split('-')[1]));
+  const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+  for (const [family, prefix] of [['octane-swoole', 'OSW'], ...shared.map((name) => [name, 'RUN'])]) {
+    const entries = entriesOf(family);
+    assert.ok(entries.length > 0, family);
+    for (const e of entries) {
+      assert.equal(e.status, 'candidate', e.id);
+      assert.equal(e.scope, 'php-runtime', e.id);
+      assert.ok(e.id.startsWith(`${prefix}-`), e.id);
+      assert.ok(e.provenance?.[0]?.url.startsWith('https://'), e.id);
+      assert.ok(!('sources' in e), e.id);
+    }
+  }
+  assert.deepEqual(numbers(entriesOf('octane-swoole')), upTo(11));
+  assert.deepEqual(numbers(shared.flatMap(entriesOf)), upTo(17));
+
+  const root = makeRoot(t);
+  shared.forEach((family, i) => {
+    const catalog = readJson(root, fileOf(family));
+    catalog.sections[0].entries.push(runtimeEntry(`RUN-90${i + 1}`, family));
+    writeJson(root, fileOf(family), catalog);
+  });
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  assert.deepEqual(idsIn(read(root, reference)), ['RUN-901', 'RUN-902', 'RUN-903']);
+
+  assert.deepEqual(idsIn(read(repoRoot, reference)), []);
 });
 
 // ---- duplicate_of in the references (#576) ----

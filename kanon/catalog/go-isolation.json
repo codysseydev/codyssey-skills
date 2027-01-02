@@ -2,8 +2,9 @@
   "family": "go-isolation",
   "title": "Go isolation",
   "paths": [
-    "**/internal/**/*.go",
-    "**/cmd/**/*.go"
+    "**/*.go",
+    "**/*.sql",
+    "**/sqlc.yaml"
   ],
   "render_notes": true,
   "intro": [
@@ -65,7 +66,7 @@
           "keyword": "MUST NOT",
           "title": "A test inside a module imports no other module.",
           "rule": "A test in `internal/<module>/` **MUST NOT** import another module, except its events package: it uses a fake of the interface that the module defines. A test that runs two modules together lives outside the modules, in `cmd/` or in a folder at the root of the Go module, such as `test/`.",
-          "why": "a test that builds the other module breaks when that module changes, although nothing that it tests has changed. Wrong, in `internal/billing/invoice_test.go`: `bookings := booking.NewService(nil)`. Right, in the same file: `bookings := fakeBookings{confirmed: true}`.",
+          "why": "a test that builds the other module breaks when that module changes, although nothing that it tests has changed. Wrong, in `internal/billing/invoice_test.go`: `bookings := booking.NewService(nil, now)`. Right, in the same file: `bookings := fakeBookings{confirmed: true}`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -119,7 +120,7 @@
           "keyword": "MAY",
           "title": "Pure infrastructure may be shared.",
           "rule": "A package of pure infrastructure, with no domain type and no business rule, **MAY** be imported by every module. It sits at the root of the Go module, such as `httpjson/`, and not under `internal/`, where every folder is a module.",
-          "why": "code that writes a JSON body is the same for a booking and an invoice, and no business reason changes it. Without it: `func writeJSON(w http.ResponseWriter, status int, body any) error` in each module. With it: `func Write(w http.ResponseWriter, status int, body any) error` in `httpjson/httpjson.go`, and `httpjson.Write(w, http.StatusOK, invoice)` in a module.",
+          "why": "code that writes a JSON body is the same for a booking and an invoice, and no business reason changes it. Without it: `func writeJSON(w http.ResponseWriter, status int, body any) error` in each module. With it: `func Write(w http.ResponseWriter, status int, body any) error` in `httpjson/httpjson.go`, and in a module `err := httpjson.Write(w, http.StatusOK, httpjson.Body[showResponse]{Data: invoice})`, where `invoice` is the response struct of that endpoint (GOHTTP-020, GOHTTP-021).",
           "checks": [
             {
               "tool": "review",
@@ -136,12 +137,12 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A reference to another module is a plain id column.",
-          "rule": "A row that belongs to a row of another module **MUST** hold its id in a plain column, with no foreign key to the table of that module.",
-          "why": "a foreign key ties the two tables together: one module cannot delete, move or rebuild its table without the other. Wrong, in `internal/billing/migrations/`: `booking_id BIGINT UNSIGNED NOT NULL, CONSTRAINT invoices_booking FOREIGN KEY (booking_id) REFERENCES bookings (id)`. Right: `booking_id BIGINT UNSIGNED NOT NULL, KEY invoices_booking (booking_id)`.",
+          "rule": "A row that belongs to a row of another module **MUST** hold the public id of that row (GOISO-019) in a plain column, with no foreign key to the table of that module.",
+          "why": "a foreign key ties the two tables together: one module cannot delete, move or rebuild its table without the other. Wrong, in `internal/billing/migrations/`: `booking_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, CONSTRAINT invoices_booking FOREIGN KEY (booking_id) REFERENCES bookings (public_id)`. Right: `booking_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, KEY invoices_booking (booking_id)`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether a `REFERENCES` in a migration names a table of another module.",
+              "coverage": "no deterministic check: the reviewer asks whether a `REFERENCES` in a migration names a table of another module, and whether a column that refers to another module holds the public id, apart from the exceptions of GOISO-019.",
               "status": "draft"
             }
           ],
@@ -229,7 +230,7 @@
           "keyword": "MUST",
           "title": "The consumer defines the interface.",
           "rule": "The module that needs something from another module **MUST** define the interface for it, in its own package. The module that provides it returns a concrete type and imports nothing from the consumer.",
-          "why": "the interface then holds only what the consumer needs, and the provider does not know who uses it. A Go type satisfies an interface by its methods, so the provider does not name it. Wrong, in `internal/booking/booking.go`: `var _ billing.Bookings = (*Service)(nil)`. Right, in `internal/billing/invoice.go`: `type Bookings interface { IsConfirmed(ctx context.Context, bookingID int64) (bool, error) }`.",
+          "why": "the interface then holds only what the consumer needs, and the provider does not know who uses it. A Go type satisfies an interface by its methods, so the provider does not name it. Wrong, in `internal/booking/booking.go`: `var _ billing.Bookings = (*Service)(nil)`. Right, in `internal/billing/invoice.go`: `type Bookings interface { IsConfirmed(ctx context.Context, bookingID string) (bool, error); Stay(ctx context.Context, bookingID string) (Stay, error) }`. Only workers and subcommands of `billing` and its consumers of events ask these questions, so the methods take no user. One that the request of a user reaches takes the user too (GOHTTP-030).",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -250,7 +251,7 @@
           "keyword": "MUST",
           "title": "Data of another module is read through an interface.",
           "rule": "A module **MUST** read data of another module through an interface that it defines itself, and it never changes that data. No query of a module names a table of another module. Two applications that use the same table are the case of GOISO-009.",
-          "why": "a query on a foreign table breaks when its owner renames a column, and it skips the rules of the owner. Wrong, in `internal/billing/queries/`: `SELECT status FROM bookings WHERE id = ?;`. Right: `confirmed, err := s.bookings.IsConfirmed(ctx, in.BookingID)`.",
+          "why": "a query on a foreign table breaks when its owner renames a column, and it skips the rules of the owner. Wrong, in `internal/billing/queries/`: `SELECT status FROM bookings WHERE public_id = ?;`. Right, in a use case that a worker calls: `confirmed, err := s.bookings.IsConfirmed(ctx, in.BookingID)`.",
           "checks": [
             {
               "tool": "review",
@@ -268,7 +269,7 @@
           "keyword": "MAY",
           "title": "A request may ask another module.",
           "rule": "A module **MAY** ask another module for data while a request runs, through the interface that it defines, when the value has to be current at that moment, such as the price at the time of the booking.",
-          "why": "a copy that events keep up to date is a little behind, and for some values that is wrong. Without it: `price, err := s.copiedPrice(ctx, in.RoomID)`, from a table that events fill. With it: `price, err := s.prices.PriceOf(ctx, in.RoomID)`.",
+          "why": "a copy that events keep up to date is a little behind, and for some values that is wrong. Without it: `price, err := s.copiedPrice(ctx, in.RoomID)`, from a table that events fill. With it: `price, err := s.prices.PriceOf(ctx, in.RoomID)`. The price of a room belongs to nobody; a method that reads data of somebody for a request takes the user too (GOHTTP-030).",
           "checks": [
             {
               "tool": "review",
@@ -350,7 +351,7 @@
           "keyword": "MUST",
           "title": "One HTTP client per vendor, built in `main`.",
           "rule": "The HTTP calls to a vendor **MUST** go through one type that wraps an `http.Client` and holds the base URL and the secret. `main` reads both from the configuration, builds the type once and passes it on. The gateway of GOISO-016 may be that type.",
-          "why": "one place then sets the timeout and the secret, and a test passes the address of its own server. A zero `http.Client` has no timeout. Wrong, in `internal/billing/acmepay.go`: `resp, err := http.Get(\"https://api.acmepay.example/v1/charges/\" + id)`. Right, in `cmd/api/main.go`: `payments, err := billing.NewAcmePay(billing.AcmePayConfig{ BaseURL: os.Getenv(\"ACMEPAY_URL\"), Secret: os.Getenv(\"ACMEPAY_SECRET\"), Client: &http.Client{Timeout: acmePayTimeout}, })`.",
+          "why": "one place then sets the timeout and the secret, and a test passes the address of its own server. A zero `http.Client` has no timeout. Wrong, in `internal/billing/acmepay.go`: `resp, err := http.Get(\"https://api.acmepay.example/v1/charges/\" + id)`. Right, in `cmd/api/main.go`: `payments, err := billing.NewAcmePay(billing.AcmePayConfig{ BaseURL: cfg.acmePayURL, Secret: cfg.acmePaySecret, Client: &http.Client{Timeout: acmePayTimeout}, })`, with `cfg` from `loadConfig` (GOTOOL-011).",
           "checks": [
             {
               "tool": "review",
@@ -378,7 +379,7 @@
           "keyword": "MUST",
           "title": "An event is a fact, written with the change.",
           "rule": "An event **MUST** be named as a fact in the past tense, such as `bookingevents.Confirmed`, without the word `Event`. It is a row in the outbox table of the module, written after the state change and in the same transaction. A worker sends it after the commit.",
-          "why": "an event that is sent before the commit reports a booking that a rollback takes back, and one that is sent after it is lost when the process stops in between. Wrong: `err = s.sender.Send(ctx, bookingevents.Confirmed{BookingID: in.BookingID})` before `tx.Commit()`. Right: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindConfirmed, Payload: payload})`, with `q := db.New(tx)`, before `tx.Commit()`.",
+          "why": "an event that is sent before the commit reports a booking that a rollback takes back, and one that is sent after it is lost when the process stops in between. Wrong: `err = s.sender.Send(ctx, bookingevents.Confirmed{BookingID: in.BookingID})` before `tx.Commit()`. Right: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindConfirmed, Payload: payload, ClaimableAt: sql.NullTime{Time: s.now(), Valid: true}})`, with `q := db.New(tx)`, before `tx.Commit()`. `ClaimableAt` is the time from which the worker may take the row (GOCONC-010).",
           "checks": [
             {
               "tool": "review",
@@ -395,8 +396,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "An event is plain data in a package of its own.",
-          "rule": "An event **MUST** be a struct of ids, basic types and types of the standard library such as `time.Time`, with no methods. A status travels as text, `string(StatusConfirmed)`. The event sits in `internal/<module>/<module>events`, a package that imports no module, not even its own.",
-          "why": "another module imports this package, so each type in it is one that both have to agree on. Because it imports nothing, two modules can hear each other's events without an import cycle. Wrong: `type Confirmed struct { Booking booking.Booking }`. Right: `type Confirmed struct { BookingID int64; RoomID int64; ConfirmedAt time.Time }` in `internal/booking/bookingevents/events.go`.",
+          "rule": "An event **MUST** be a struct of ids, basic types and types of the standard library such as `time.Time`, with no methods. A status travels as text, `string(StatusConfirmed)`. The event sits in `internal/<module>/<module>events`, a package that imports no module, not even its own. Every id in it is the public id of the row, a `string` (GOPERS-020). The same holds for an id in a parameter of an interface between modules (GOISO-011) and in a column that refers to another module (GOISO-007): the numeric key of a table stays inside the module that owns the table. Two numbers may cross. The id of a user account is an `int64` everywhere, because no client names an account and it has no public id. The id of an outbox message goes to the consumer, which recognizes a repeat by it (GOCONC-013).",
+          "why": "another module imports this package, so each type in it is one that both have to agree on. Because it imports nothing, two modules can hear each other's events without an import cycle. A module that stores the numeric key of another one depends on how that table counts its rows, and a key that gets from there into a payload shows how many bookings there are. Wrong: `type Confirmed struct { Booking booking.Booking }` and `type Confirmed struct { BookingID int64 }`. Right: `type Confirmed struct { BookingID string; RoomID string; ConfirmedAt time.Time }` in `internal/booking/bookingevents/events.go`.",
           "checks": [
             {
               "tool": "compiler",
@@ -405,7 +406,7 @@
             },
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether each field is an id, a basic type or a type of the standard library, and whether the package imports anything of the project.",
+              "coverage": "no deterministic check: the reviewer asks whether each field is an id, a basic type or a type of the standard library, whether each id that crosses a module boundary is a public id or one of the two exceptions, and whether the package imports anything of the project.",
               "status": "draft"
             }
           ],
@@ -422,7 +423,7 @@
           "keyword": "MUST NOT",
           "title": "An event is not a question.",
           "rule": "An event **MUST NOT** be used to get an answer from another module. A module that needs an answer asks through an interface that it defines (GOISO-011).",
-          "why": "the answer would come from a worker at some later time, and the request would have to wait for it. Wrong: `err := s.outbox.Add(ctx, billingevents.CreditCheckRequested{GuestID: in.GuestID})`, followed by a loop that waits for the reply. Right: `ok, err := s.credit.HasCredit(ctx, in.GuestID)`.",
+          "why": "the answer would come from a worker at some later time, and the request would have to wait for it. Wrong: `err := s.outbox.Add(ctx, billingevents.CreditCheckRequested{GuestID: in.UserID})`, followed by a loop that waits for the reply. Right: `ok, err := s.credit.HasCredit(ctx, in.UserID)`.",
           "checks": [
             {
               "tool": "review",
@@ -447,7 +448,7 @@
           "keyword": "MUST",
           "title": "Only `cmd/` joins modules.",
           "rule": "Modules **MUST** work together only through an interface of the consumer or through an events package. Apart from events packages and tests of two modules, only a program under `cmd/` imports two modules: it passes the concrete type of one to the constructor of the other. Where the types in the signatures differ, a small adapter in `cmd/` converts them, and it turns a named error of the provider that the consumer has to test into the consumer's own.",
-          "why": "one file then shows which module uses which. The adapter is needed because the consumer cannot import a type or an error of the provider. Wrong, in `internal/billing/billing.go`: `return &Service{bookings: booking.NewService(db)}`. Right, in `cmd/api/main.go`: `bookings := booking.NewService(db)` and `invoices := billing.NewService(billingBookings{bookings})`, with `func (b billingBookings) Stay(ctx context.Context, bookingID int64) (billing.Stay, error)` as the adapter.",
+          "why": "one file then shows which module uses which. The adapter is needed because the consumer cannot import a type or an error of the provider. Wrong, in `internal/billing/billing.go`: `return &Service{bookings: booking.NewService(db, now)}`. Right, in `cmd/api/main.go`: `bookings := booking.NewService(db, time.Now)` and `invoices := billing.NewService(db, billingBookings{bookings}, time.Now)`, where `billingBookings` is the adapter, with methods such as `func (b billingBookings) Stay(ctx context.Context, bookingID string) (billing.Stay, error)`.",
           "checks": [
             {
               "tool": "review",

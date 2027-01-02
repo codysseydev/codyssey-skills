@@ -2,9 +2,18 @@
   "family": "go-persistence",
   "title": "Go persistence",
   "paths": [
-    "**/internal/**/*.go",
+    "**/*.go",
     "**/*.sql",
-    "**/sqlc.yaml"
+    "**/sqlc.yaml",
+    ".factory/recipe.yml",
+    ".github/**",
+    "**/scripts/**",
+    "**/*.sh",
+    "**/Dockerfile*",
+    "**/docker-compose*.y*ml",
+    "**/compose*.y*ml",
+    "**/Makefile",
+    "**/.env.example"
   ],
   "render_notes": true,
   "intro": [
@@ -23,8 +32,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "SQL runs through the generated functions of the module.",
-          "rule": "Product code **MUST** reach the database only through the functions that sqlc generates from `internal/<module>/queries/`, and a Go file of the product holds no SQL text. Only code of the module itself, its tests included, calls these functions. The `database/sql` calls that open, commit and roll back a transaction stay in Go (GOPERS-013). `SHOW WARNINGS` after a bulk insert (GOPERS-019) may stand in Go as well: it reads no table, and it is the only SQL text that product code may hold. A test file (`_test.go`) may hold a short `SELECT` or `DELETE` of its own for the rows of its test, to read them back and to clean up (`go-testing.md`).",
-          "why": "sqlc checks each query against the migrations of the module and writes a typed Go function for it, so a wrong column name is found before the program is built. In a Go text it is found when a guest sends the request. Wrong: `row := s.db.QueryRowContext(ctx, \"SELECT status FROM bookings WHERE public_id = ?\", in.BookingID)`. Right, in `internal/booking/queries/bookings.sql`: `SELECT status FROM bookings WHERE public_id = ?;` with the line `-- name: FindBookingStatus :one` above it, and in Go: `status, err := db.New(s.db).FindBookingStatus(ctx, in.BookingID)`.",
+          "rule": "Product code **MUST** reach the database only through the functions that sqlc generates from `internal/<module>/queries/`, and a Go file of the product holds no SQL text. Only code of the module itself, its tests included, calls these functions. The `database/sql` calls that open, commit and roll back a transaction stay in Go (GOPERS-013). A test file (`_test.go`) may hold a short `SELECT` or `DELETE` of its own for the rows of its test, to read them back and to clean up (`go-testing.md`). The helper that prepares the test databases (GOTEST-013) may hold the statements that create and drop them.",
+          "why": "sqlc checks each query against the migrations of the module and writes a typed Go function for it, so a wrong column name is found before the program is built. In a Go text it is found when a guest sends the request. Wrong: `row := s.db.QueryRowContext(ctx, \"SELECT name FROM rooms WHERE public_id = ?\", in.RoomID)`. Right, in `internal/booking/queries/rooms.sql`: `SELECT name FROM rooms WHERE public_id = ?;` with the line `-- name: FindRoomName :one` above it, and in Go: `name, err := db.New(s.db).FindRoomName(ctx, in.RoomID)`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -55,7 +64,7 @@
           "keyword": "MUST NOT",
           "title": "HTTP and the database stay in separate files.",
           "rule": "A use case file or a domain file **MUST NOT** import `net/http`, and an HTTP file (`http.go` or `<action>_http.go`) does not import `database/sql`. The file of a vendor gateway (GOISO-016, GOISO-017) is neither of them and may import `net/http`.",
-          "why": "a use case that answers with an HTTP status is of no use to a worker or a subcommand (GOISO-022), and an HTTP file that runs a query goes around the use case and its rules. Wrong, in `internal/booking/cancel.go`: `return http.StatusConflict, nil`. Right, in the same file: `return ErrBookingClosed`, and in `internal/booking/cancel_http.go`: `if errors.Is(err, ErrBookingClosed) { status = http.StatusConflict }`.",
+          "why": "a use case that answers with an HTTP status is of no use to a worker or a subcommand (GOISO-022), and an HTTP file that runs a query goes around the use case and its rules. Wrong, in `internal/booking/cancel.go`: `return http.StatusConflict, nil`. Right, in the same file: `if err := b.Cancel(s.now()); err != nil { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, err) }`, and in `internal/booking/http.go`, in the one function that maps the errors of the module (GOHTTP-022): `case errors.Is(err, ErrAlreadyCancelled): return httpjson.NewProblem(http.StatusConflict, \"The booking is already cancelled.\")`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -73,7 +82,7 @@
           "keyword": "MUST",
           "title": "Each module has its own entry in `sqlc.yaml`.",
           "rule": "`sqlc.yaml` **MUST** hold one entry per module that has a table or uses a table of another application (GOISO-009), with that module's own schema and queries folders: `internal/<module>/migrations`, which sqlc reads as goose files, and `internal/<module>/queries`. Only for a table of another application does an entry name a folder of another module: it lists the module's own migrations folder first, when it has one, and after it the folder of the owner. Only the owner has migrations for that table.",
-          "why": "an entry knows only the tables in its own schema, so sqlc refuses a query on a table of another module. One entry for the whole program knows every table and refuses nothing. Wrong: `- {engine: mysql, schema: migrations, queries: queries, gen: {go: {package: db, out: internal/db}}}`. Right: `- {engine: mysql, schema: internal/booking/migrations, queries: internal/booking/queries, gen: {go: {package: db, out: internal/booking/internal/db}}}`, and one more such line for `billing`. For a back office module `desk` that uses the table of `booking`: `schema: [internal/desk/migrations, internal/booking/migrations]`. In this order sqlc still refuses a migration of `desk` that adds a column to `bookings`; with the folder of the owner first it accepts it. sqlc reads the files of a folder in the order of their names, so their numbers are padded with zeros. It makes a `uint64` of a `BIGINT UNSIGNED` column, while the ids in this pack are `int64` (GOISO-019); `overrides: [{db_type: bigint, unsigned: true, go_type: int64}]` under `gen.go` gives `int64`.",
+          "why": "an entry knows only the tables in its own schema, so sqlc refuses a query on a table of another module. One entry for the whole program knows every table and refuses nothing. Wrong: `- {engine: mysql, schema: migrations, queries: queries, gen: {go: {package: db, out: internal/db}}}`. Right: `- {engine: mysql, schema: internal/booking/migrations, queries: internal/booking/queries, gen: {go: {package: db, out: internal/booking/internal/db}}}`, and one more such line for `billing`. For a back office module `desk` that uses the table of `booking`: `schema: [internal/desk/migrations, internal/booking/migrations]`. In this order sqlc still refuses a migration of `desk` that adds a column to `bookings`; with the folder of the owner first it accepts it. sqlc reads the files of a folder in the order of their names, so their numbers are padded with zeros. It makes a `uint64` of a `BIGINT UNSIGNED` column, while the numeric keys in this pack are `int64` and only public ids are text (GOPERS-020); `overrides: [{db_type: bigint, unsigned: true, go_type: int64}]` under `gen.go` gives `int64`.",
           "checks": [
             {
               "tool": "sqlc",
@@ -131,7 +140,7 @@
           "keyword": "MUST",
           "title": "A use case that reads does not write.",
           "rule": "A use case that only reads **MUST** call only queries that read (`SELECT`), and a read type written by hand has no method that writes. A change goes through a use case of its own. The `Queries` type that sqlc generates holds the reads and the writes of the module and is exempt.",
-          "why": "nobody who asks for a booking expects that the question changes it, and a cache in front of the use case (GOPERS-025) would skip the write. Wrong, in `internal/booking/show.go`: `err = q.MarkBookingSeen(ctx, in.BookingID)` after `row, err := q.FindBooking(ctx, in.BookingID)`. Right: `show.go` only calls `FindBooking`, and `func (s *Service) MarkSeen(ctx context.Context, in MarkSeenInput) error` calls `MarkBookingSeen`.",
+          "why": "nobody who asks for a booking expects that the question changes it, and a cache in front of the use case (GOPERS-025) would skip the write. Wrong, in `internal/booking/show.go`: `err = q.MarkBookingSeen(ctx, row.ID)` after `row, err := q.FindBooking(ctx, db.FindBookingParams{PublicID: in.BookingID, UserID: in.UserID})`. Right: `show.go` only calls `FindBooking`, and `func (s *Service) MarkSeen(ctx context.Context, in MarkSeenInput) error` calls `MarkBookingSeen`.",
           "checks": [
             {
               "tool": "review",
@@ -149,7 +158,7 @@
           "keyword": "MUST NOT",
           "title": "No query per row of a list.",
           "rule": "Code that has read a list **MUST NOT** run a query once per row to fetch data that belongs to the rows. One query with a `JOIN`, or one that takes the list of ids (`sqlc.slice`), returns it. A loop that writes rows one by one, such as an import (GOERR-007) or an insert that has to report a duplicate (GOPERS-019), is not this fault, and neither is a job that reads its rows in chunks.",
-          "why": "a page with 50 invoices then waits for 51 answers of the database instead of one or two, and the number grows with the list. Wrong: `for _, invoice := range invoices { rows, err := q.ListInvoiceLines(ctx, invoice.ID); if err != nil { return nil, fmt.Errorf(\"list lines of invoice %d: %v\", invoice.ID, err) }; lines = append(lines, rows...) }`. Right: `lines, err := q.ListLinesOfInvoices(ctx, invoiceIDs)`, whose query ends with `WHERE invoice_id IN (sqlc.slice('invoice_ids'))`, or one query for both: `SELECT invoices.id, invoice_lines.label FROM invoices JOIN invoice_lines ON invoice_lines.invoice_id = invoices.id WHERE invoices.guest_id = ?;`.",
+          "why": "a page with 50 invoices then waits for 51 answers of the database instead of one or two, and the number grows with the list. Wrong: `for _, invoice := range invoices { rows, err := q.ListInvoiceLines(ctx, invoice.ID); if err != nil { return nil, fmt.Errorf(\"list lines of invoice %d: %v\", invoice.ID, err) }; lines = append(lines, rows...) }`. Right: `lines, err := q.ListLinesOfInvoices(ctx, invoiceIDs)`, whose query ends with `WHERE invoice_id IN (sqlc.slice('invoice_ids'))`, or one query for both: `SELECT invoices.public_id, invoice_lines.label FROM invoices JOIN invoice_lines ON invoice_lines.invoice_id = invoices.id WHERE invoices.guest_id = ?;`.",
           "checks": [
             {
               "tool": "review",
@@ -170,7 +179,7 @@
           "keyword": "SHOULD",
           "title": "The totals of a report come from a grouped query.",
           "rule": "A report that shows totals, such as the number of bookings per room, **SHOULD** be one query with `GROUP BY` instead of a loop in Go that adds up rows, also when one query has loaded all of them.",
-          "why": "the database sends one row per room, while the loop first loads every booking of the year to count it. Wrong: `for _, b := range bookings { perRoom[b.RoomID]++ }`. Right: `SELECT room_id, COUNT(*) AS bookings FROM bookings WHERE arrival >= ? AND arrival < ? GROUP BY room_id;`.",
+          "why": "the database sends one row per room, while the loop first loads every booking of the year to count it. Wrong: `for _, b := range bookings { perRoom[b.RoomID]++ }`. Right: `SELECT room_id, COUNT(*) AS bookings FROM bookings WHERE check_in >= ? AND check_in < ? GROUP BY room_id;`.",
           "checks": [
             {
               "tool": "review",
@@ -188,7 +197,7 @@
           "keyword": "MUST NOT",
           "title": "The database filters, sorts, limits and counts.",
           "rule": "Go code **MUST NOT** load the rows of a table and then filter, sort, limit or count them: the condition, the order, the limit and the count stand in the query. Totals per group follow GOPERS-008, and a filter by the rows of a related table follows GOPERS-010.",
-          "why": "the database finds the rows with an index and sends only those, while Go first receives the whole table, which grows every day. Wrong: `bookings, err := q.ListBookings(ctx)`, then `for _, b := range bookings { if b.Status == string(StatusHeld) { held = append(held, b) } }`. Right: `SELECT id, room_id, arrival FROM bookings WHERE status = ? ORDER BY arrival, id LIMIT ?;`, and for the number alone `SELECT COUNT(*) FROM bookings WHERE status = ?;`.",
+          "why": "the database finds the rows with an index and sends only those, while Go first receives the whole table, which grows every day. Wrong: `bookings, err := q.ListBookings(ctx)`, then `for _, b := range bookings { if b.Status == string(StatusHeld) { held = append(held, b) } }`. Right: `SELECT public_id, check_in FROM bookings WHERE status = ? ORDER BY check_in, id LIMIT ?;`, and for the number alone `SELECT COUNT(*) FROM bookings WHERE status = ?;`.",
           "checks": [
             {
               "tool": "review",
@@ -206,7 +215,7 @@
           "keyword": "SHOULD",
           "title": "A filter on a related table is a `JOIN` or an `EXISTS`.",
           "rule": "A list that is filtered by the rows of a related table of the same module **SHOULD** be filtered in the query, with a `JOIN` or an `EXISTS`, instead of loading the related rows to decide in Go. This rule is about rows that only decide which others stay; for related rows that the caller shows, GOPERS-007 holds.",
-          "why": "the related rows would be read only to be thrown away. Wrong: `if hasDamage[invoice.ID] { damaged = append(damaged, invoice) }`, with a map that was filled from all invoice lines. Right: `SELECT id, guest_id FROM invoices WHERE EXISTS (SELECT 1 FROM invoice_lines WHERE invoice_lines.invoice_id = invoices.id AND invoice_lines.kind = 'damage');`. A `JOIN` would return an invoice once for each line that fits.",
+          "why": "the related rows would be read only to be thrown away. Wrong: `if hasDamage[invoice.ID] { damaged = append(damaged, invoice) }`, with a map that was filled from all invoice lines. Right: `SELECT public_id, guest_id FROM invoices WHERE EXISTS (SELECT 1 FROM invoice_lines WHERE invoice_lines.invoice_id = invoices.id AND invoice_lines.kind = 'damage');`. A `JOIN` would return an invoice once for each line that fits.",
           "checks": [
             {
               "tool": "review",
@@ -224,7 +233,7 @@
           "keyword": "SHOULD",
           "title": "A query that only reads names its columns.",
           "rule": "A list, a report or another query that only reads **SHOULD** name the columns that are used instead of `SELECT *`. `SELECT *` stays fine for a single row that a use case is about to change.",
-          "why": "with a star the query file does not show what is read. sqlc replaces the star with the columns of today when it generates, so a new column does not break the running code, but the next `sqlc generate` adds every new column to the row type and to every read, wanted or not. Wrong: `SELECT * FROM bookings WHERE guest_id = ?;`. Right: `SELECT id, room_id, arrival FROM bookings WHERE guest_id = ?;`.",
+          "why": "with a star the query file does not show what is read. sqlc replaces the star with the columns of today when it generates, so a new column does not break the running code, but the next `sqlc generate` adds every new column to the row type and to every read, wanted or not. Wrong: `SELECT * FROM bookings WHERE guest_id = ?;`. Right, for the stays of one guest: `SELECT public_id, check_in, check_out FROM bookings WHERE guest_id = ? ORDER BY check_in, id LIMIT ?;`.",
           "checks": [
             {
               "tool": "review",
@@ -249,7 +258,7 @@
           "keyword": "MUST",
           "title": "Writes that belong together share a transaction.",
           "rule": "A use case that writes more than one row of an aggregate, such as an invoice and its lines, **MUST** do it in one transaction, and the same holds for a change and its outbox row (GOISO-018). One SQL statement that writes several rows is atomic by itself and needs no transaction; the bulk insert of GOPERS-019 is not, because it skips rows.",
-          "why": "when the second write fails, the first one stays, and the guest has an invoice without lines. Wrong: `q := db.New(s.db)`, followed by `q.InsertInvoice` and `q.InsertInvoiceLine`. Right: `tx, err := s.db.BeginTx(ctx, nil)`, `defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to roll back`, `q := db.New(tx)` for both writes, and after them `if err := tx.Commit(); err != nil { return fmt.Errorf(\"commit invoice: %v\", err) }`. A call on `s.db` in between runs outside the transaction.",
+          "why": "when the second write fails, the first one stays, and the guest has an invoice without lines. Wrong: `q := db.New(s.db)`, followed by `q.InsertInvoice` and `q.InsertInvoiceLine`. Right: `tx, err := s.db.BeginTx(ctx, nil)`, after the check of that error `defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to roll back`, `q := db.New(tx)` for both writes, and after them `if err := tx.Commit(); err != nil { return fmt.Errorf(\"commit invoice: %v\", err) }`. A call on `s.db` in between runs outside the transaction. A context that has ended comes first, see GOERR-006.",
           "checks": [
             {
               "tool": "review",
@@ -271,7 +280,7 @@
           "keyword": "MUST NOT",
           "title": "No transaction around a use case call.",
           "rule": "An HTTP handler, a program under `cmd/` or a worker **MUST NOT** open a transaction around a use case call. Where one is needed (GOPERS-012), the use case opens it with `BeginTx`, `Rollback` and `Commit`; a generated query function opens none. An unexported helper of the module that the use case calls to begin, roll back and commit is fine. The short transaction in which an outbox worker claims its rows is the worker's own work and not around a use case call, so it is allowed (`go-concurrency.md`).",
-          "why": "the use case then decides what succeeds or fails together, and it is the same for every caller. Wrong, in an HTTP handler: `tx, err := h.db.BeginTx(r.Context(), nil)`, then `err = h.bookings.Cancel(r.Context(), tx, in)`. Right, in `internal/booking/cancel.go`, inside `func (s *Service) Cancel(ctx context.Context, in CancelInput) error`: `tx, err := s.db.BeginTx(ctx, nil)`, and in the handler only `err := h.bookings.Cancel(r.Context(), in)`.",
+          "why": "the use case then decides what succeeds or fails together, and it is the same for every caller. Wrong, in an HTTP handler: `tx, err := a.db.BeginTx(r.Context(), nil)`, then `err = a.bookings.Cancel(r.Context(), tx, in)`. Right, in `internal/booking/cancel.go`, inside `func (s *Service) Cancel(ctx context.Context, in CancelInput) error`: `tx, err := s.db.BeginTx(ctx, nil)`, and in the handler only `if err := a.bookings.Cancel(r.Context(), in); err != nil { a.fail(w, r, err); return }`.",
           "checks": [
             {
               "tool": "review",
@@ -292,7 +301,7 @@
           "keyword": "SHOULD",
           "title": "One aggregate per transaction.",
           "rule": "A transaction **SHOULD** change one aggregate, such as a booking with its nights, together with its outbox row. Another aggregate changes afterwards, when a consumer handles the event of the first change (GOISO-018).",
-          "why": "a transaction over a booking and a voucher keeps the rows of both locked for every other request, and a fault in the voucher undoes the cancellation. Wrong, in the transaction of `Cancel`: `err = q.ReleaseVoucher(ctx, voucherID)`. Right, in that transaction: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindCancelled, Payload: payload})`, and in the consumer of that event, later: `err = q.ReleaseVoucher(ctx, event.VoucherID)`.",
+          "why": "a transaction over a booking and a voucher keeps the rows of both locked for every other request, and a fault in the voucher undoes the cancellation. Wrong, in the transaction of `Cancel`: `err = q.ReleaseVoucher(ctx, voucherID)`. Right, in that transaction: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindCancelled, Payload: payload, ClaimableAt: sql.NullTime{Time: s.now(), Valid: true}})`, and in the consumer of that event, later: `err = q.ReleaseVoucher(ctx, event.VoucherID)`.",
           "checks": [
             {
               "tool": "review",
@@ -308,13 +317,13 @@
           "family": "go-persistence",
           "scope": "go",
           "keyword": "MUST",
-          "title": "A message is sent after the commit.",
-          "rule": "An event, a mail or another message that follows from a change **MUST** be written as an outbox row in the transaction of that change, beside the change itself (GOISO-018). Nothing is sent from inside the transaction: a worker reads the row and sends the message after the commit (`go-concurrency.md`).",
-          "why": "a rollback does not take back a mail, and a slow mail server keeps the rows of the booking locked while the transaction waits for it. Wrong, before `tx.Commit()`: `err = s.mails.SendConfirmation(ctx, bookingID)`. Right, at the same place: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: kindConfirmationMail, Payload: payload})`, with `q := db.New(tx)`.",
+          "title": "A message starts as an outbox row in the same transaction.",
+          "rule": "An event, and every mail or other message that follows from a change, **MUST** start as an outbox row that is written in the transaction of that change, beside the change itself. The row names what has happened, such as a confirmed booking (GOISO-018), and not the message: a consumer of that event sends the mail (GOCONC-008). Nothing is sent from inside the transaction: a worker reads the row after the commit.",
+          "why": "a rollback does not take back a mail, and a slow mail server keeps the rows of the booking locked while the transaction waits for it. A row that names the fact serves every consumer, while one that says \"send the mail\" serves only that mail. Wrong, before `tx.Commit()`: `err = s.mailer.Send(ctx, mail)`. Right, at the same place: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindConfirmed, Payload: payload, ClaimableAt: sql.NullTime{Time: s.now(), Valid: true}})`, with `q := db.New(tx)`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether anything between `BeginTx` and `Commit` leaves the program other than SQL, and whether each message that follows from a change has its outbox row there.",
+              "coverage": "no deterministic check: the reviewer asks whether anything between `BeginTx` and `Commit` leaves the program other than SQL, whether each message that follows from a change has its outbox row there, and whether the kind of that row names a fact.",
               "status": "draft"
             }
           ],
@@ -335,7 +344,7 @@
           "keyword": "MUST",
           "title": "A migration has a way back, or says why not.",
           "rule": "A goose migration **MUST** have a `-- +goose Down` section that reverses its Up section, or a comment in that place that says why it cannot be reversed. The Down section is for local work. Production only goes forward: a new migration repairs a mistake there.",
-          "why": "goose accepts a file without the section. `goose down` then reports no fault, forgets that the migration ran and leaves the table, and the next `goose up` stops with MySQL error 1050, because the table is already there. Wrong: a file that ends after `CREATE TABLE room_notes (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, note VARCHAR(255) NOT NULL);`. Right: below it the line `-- +goose Down` and the line `DROP TABLE room_notes;`. Right, for a migration that merges rows: `-- +goose Down`, the comment `-- Cannot be reversed: the merged rows cannot be told apart.` and below it `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cannot be reversed: the merged rows cannot be told apart.';`. With the comment alone goose forgets the migration too; with this line `goose down` stops and keeps its record.",
+          "why": "goose accepts a file without the section. `goose down`, with the version table of the module (GOPERS-028), then reports no fault, forgets that the migration ran and leaves the table, and the next `goose up` stops with MySQL error 1050, because the table is already there. Wrong: a file that ends after `CREATE TABLE room_notes (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, note VARCHAR(255) NOT NULL);`. Right: below it the line `-- +goose Down` and the line `DROP TABLE room_notes;`. Right, for a migration that merges rows: `-- +goose Down`, the comment `-- Cannot be reversed: the merged rows cannot be told apart.` and below it `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cannot be reversed: the merged rows cannot be told apart.';`. With the comment alone goose forgets the migration too; with this line `goose down` stops and keeps its record.",
           "checks": [
             {
               "tool": "review",
@@ -369,6 +378,27 @@
           ],
           "from": "PERS-012",
           "status": "candidate"
+        },
+        {
+          "id": "GOPERS-028",
+          "family": "go-persistence",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each module has its own goose version table.",
+          "rule": "Every goose command that reads or changes a database, such as `up`, `down` and `status`, **MUST** name the version table of its module with `-table goose_<module>`, beside `-dir internal/<module>/migrations`. This holds wherever goose runs: in a CI workflow, a deploy, a script and the helper that prepares a test database. The variable `GOOSE_TABLE` does not replace the flag, because it gives one name to every module.",
+          "why": "goose records only the number of a migration, not its folder. With one shared table, by default `goose_db_version`, it takes `0001` of `billing` for done once `0001` of `booking` has run. It skips that file and exits with 0, and `goose status` lists the file as applied. When `billing` has a higher number than `booking`, goose runs only that one and reports success, although the tables before it are missing. Wrong: `go tool -modfile=tools/go.mod goose -dir internal/billing/migrations mysql \"$HOTEL_DATABASE_DSN\" up`. Right: `go tool -modfile=tools/go.mod goose -dir internal/billing/migrations -table goose_billing mysql \"$HOTEL_DATABASE_DSN\" up`. A database that already ran migrations with a shared table needs the records of each module in its new version table first: with an empty one goose starts again at `0001` and stops with MySQL error 1050, because the table is already there.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer searches the workflows, scripts, Makefiles, Dockerfiles and Go helpers for `goose` and asks whether each command names the folder and the version table of the same module.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "goose, Usage and environment variables https://github.com/pressly/goose#usage"
+          ],
+          "from": "new",
+          "status": "candidate"
         }
       ]
     },
@@ -383,19 +413,22 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A unique index guarantees uniqueness.",
-          "rule": "A value that has to be unique **MUST** have a unique index, and the insert turns the duplicate key, MySQL error 1062, into a named error of the module without the text of the driver. A lookup before the insert is a convenience only.",
+          "rule": "A value that has to be unique **MUST** have a unique index, and the insert turns the duplicate key, MySQL error 1062, into a named error of the module without the text of the driver. Two inserts return no such error: register goes on with another outbox row (GOHTTP-034), and repeated work ends with nothing done (GOCONC-013). A lookup before the insert is a convenience only. Only the text of the error names the index, and code does not test that text (GOERR-003). On a table with a public id (GOPERS-020) and one other unique value the error means the other value, because two texts of `rand.Text()` do not collide in practice. With two such values, the use case looks up after the error which of them is taken, in the same transaction and with `FOR SHARE`.",
           "condition": "MySQL 8.4.",
-          "why": "two requests can look at the same time, both find nothing and both insert; only the index stops the second. Wrong, with no unique index: `if taken == 0 { err = q.InsertRoom(ctx, db.InsertRoomParams{Number: in.Number, Floor: in.Floor}) }`. Right, in the `CREATE TABLE`: `number VARCHAR(10) NOT NULL, UNIQUE KEY rooms_number (number)`, and in Go `const mysqlDuplicateEntry = 1062` and after the insert: `if duplicate, ok := errors.AsType[*mysql.MySQLError](err); ok && duplicate.Number == mysqlDuplicateEntry { return fmt.Errorf(\"room %s: %w\", in.Number, ErrRoomExists) }` (GOERR-003).",
+          "why": "two requests can look at the same time, both find nothing and both insert; only the index stops the second. Wrong, with no unique index: `if taken == 0 { err = q.InsertRoom(ctx, db.InsertRoomParams{PublicID: publicID, Number: in.Number, Floor: in.Floor}) }`. Right, in the `CREATE TABLE`, beside the public id: `number VARCHAR(10) NOT NULL, UNIQUE KEY rooms_number (number)`. In Go: `const mysqlDuplicateEntry = 1062`, `func isDuplicateKey(err error) bool { e, ok := errors.AsType[*mysql.MySQLError](err); return ok && e.Number == mysqlDuplicateEntry }` and after the insert: `if isDuplicateKey(err) { return \"\", fmt.Errorf(\"room %s: %w\", in.Number, ErrRoomExists) }`. Right, when the phone number of a room is unique too: the query `SELECT EXISTS (SELECT 1 FROM rooms WHERE number = ? FOR SHARE);`, and inside that `if`: `numberTaken, err := q.IsRoomNumberTaken(ctx, in.Number)`, its error check, `if numberTaken { return \"\", fmt.Errorf(\"room %s: %w\", in.Number, ErrRoomExists) }` and `return \"\", fmt.Errorf(\"phone %s: %w\", in.Phone, ErrPhoneTaken)`. When the transaction has read anything before the other request commits, a plain `SELECT` still sees the old state and misses the row that won. With `FOR UPDATE` two requests that both lost block each other, and one of them ends with error 1213, a deadlock.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether each value that has to be unique has a unique index, and what the use case returns when the insert hits it.",
+              "coverage": "no deterministic check: the reviewer asks whether each value that has to be unique has a unique index, what the use case returns when the insert hits it, whether an insert that returns no such error is one of the two that the rule names, and, on a table with two such values, whether the lookup after the error uses `FOR SHARE`.",
               "status": "draft"
             }
           ],
           "sources": [
             "MySQL 8.4 Error Reference, ER_DUP_ENTRY https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html#error_er_dup_entry",
-            "Go MySQL Driver, MySQLError https://pkg.go.dev/github.com/go-sql-driver/mysql#MySQLError"
+            "Go MySQL Driver, MySQLError https://pkg.go.dev/github.com/go-sql-driver/mysql#MySQLError",
+            "MySQL 8.4 Reference Manual, Locks set by different SQL statements in InnoDB https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html",
+            "MySQL 8.4 Reference Manual, Consistent nonlocking reads https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html",
+            "Package crypto/rand, Text https://pkg.go.dev/crypto/rand#Text"
           ],
           "from": "PHP-059",
           "status": "candidate"
@@ -406,19 +439,20 @@
           "scope": "go",
           "keyword": "MUST NOT",
           "title": "A bulk insert does not report a duplicate.",
-          "rule": "A sqlc bulk insert (`:copyfrom`) on MySQL **MUST NOT** be relied on to report a duplicate key. A use case that needs the error of GOPERS-018 inserts row by row, or runs `SHOW WARNINGS` as the next statement of the same transaction and rolls back when it lists anything.",
+          "rule": "A sqlc bulk insert (`:copyfrom`) on MySQL **MUST NOT** be relied on to report a duplicate key. A use case that needs the error of GOPERS-018 inserts row by row, or runs a generated query with `SHOW WARNINGS` as the next statement of the same transaction and rolls back when it lists anything.",
           "condition": "MySQL 8.4.",
-          "why": "sqlc runs `LOAD DATA LOCAL INFILE` for it. MySQL then skips a row with a duplicate key, cuts a text that is too long, notes a warning and goes on, so the error is `nil` and a room is missing. After another statement, or on another connection, `SHOW WARNINGS` lists nothing. Wrong: `if _, err := q.ImportRooms(ctx, rooms); err != nil { return ErrRoomExists }`. Right, after that call with `q := db.New(tx)`: `warnings, err := tx.QueryContext(ctx, \"SHOW WARNINGS\")`, `defer warnings.Close() //nolint:errcheck // warnings.Err reports a failed read`, `var other error`, `for warnings.Next() { var level, message string; var code int; if err := warnings.Scan(&level, &code, &message); err != nil { return fmt.Errorf(\"read warnings: %v\", err) }; if code == mysqlDuplicateEntry { return ErrRoomExists }; other = fmt.Errorf(\"import rooms: %s\", message) }`, `if err := warnings.Err(); err != nil { return fmt.Errorf(\"read warnings: %v\", err) }` and `if other != nil { return other }`, all before the commit and with the deferred `tx.Rollback()` of GOPERS-012. The server needs `local_infile=1` for this insert, which is off by default.",
+          "why": "sqlc runs `LOAD DATA LOCAL INFILE` for it. MySQL then skips a row with a duplicate key, cuts a text that is too long, notes a warning and goes on, so the error is `nil` and a room is missing. After another statement, or on another connection, `SHOW WARNINGS` lists nothing. Wrong: `if _, err := q.ImportRooms(ctx, rooms); err != nil { return ErrRoomExists }`. Right, in `queries/`: `SHOW WARNINGS;` with the line `-- name: ListWarnings :many` above it. Right, in Go, with `q := db.New(tx)`: `if _, err := q.ImportRooms(ctx, rooms); err != nil { return fmt.Errorf(\"import rooms: %v\", err) }`, `warnings, err := q.ListWarnings(ctx)`, `if err != nil { return fmt.Errorf(\"read warnings: %v\", err) }`, `for _, w := range warnings { if w.Code == mysqlDuplicateEntry { return ErrRoomExists } }` and `if len(warnings) > 0 { return fmt.Errorf(\"import rooms: %s\", warnings[0].Message) }`, all before the commit and with the deferred `tx.Rollback()` of GOPERS-012. A context that has ended comes first, see GOERR-006. `ErrRoomExists` fits because the number is the only unique value of the room beside its public id (GOPERS-018). This insert needs `sql_driver: github.com/go-sql-driver/mysql` under `gen.go` in `sqlc.yaml`, the module `github.com/hexon/mysqltsv` in `go.mod`, and `local_infile=1` on the server, which is off by default.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks for each `:copyfrom` query, what happens to a row with a duplicate key, whether `SHOW WARNINGS` is the next statement of the same transaction, and whether each warning ends in a rollback.",
+              "coverage": "no deterministic check: the reviewer asks for each `:copyfrom` query, what happens to a row with a duplicate key, whether the generated `SHOW WARNINGS` query is the next statement of the same transaction, and whether each warning ends in a rollback.",
               "status": "draft"
             }
           ],
           "sources": [
             "sqlc, Inserting rows, Using CopyFrom https://docs.sqlc.dev/en/v1.31.1/howto/insert.html#using-copyfrom",
-            "MySQL 8.4 Reference Manual, LOAD DATA, Error handling https://dev.mysql.com/doc/refman/8.4/en/load-data.html#load-data-error-handling"
+            "MySQL 8.4 Reference Manual, LOAD DATA, Error handling https://dev.mysql.com/doc/refman/8.4/en/load-data.html#load-data-error-handling",
+            "MySQL 8.4 Reference Manual, SHOW WARNINGS https://dev.mysql.com/doc/refman/8.4/en/show-warnings.html"
           ],
           "from": "new",
           "status": "candidate"
@@ -436,12 +470,12 @@
           "scope": "go",
           "keyword": "MUST NOT",
           "title": "A public id cannot be guessed by counting.",
-          "rule": "An id that a client sees, in a URL or in a payload, **MUST NOT** be an auto-increment integer or another id that can be guessed by counting up. The table keeps its `BIGINT UNSIGNED AUTO_INCREMENT` key, which stays inside the program, and has a second column for the public id, with a unique index, filled with `rand.Text()` of `crypto/rand` (Go 1.24). The text has 26 characters today, and a later Go version may return a longer one, so the column is not cut to that length.",
+          "rule": "An id that a client sees, in a URL or in a payload, **MUST NOT** be an auto-increment integer or another id that can be guessed by counting up. An event and another module name the row by the same public id (GOISO-019). The table keeps its `BIGINT UNSIGNED AUTO_INCREMENT` key, which stays inside the module, and has a second column for the public id, with a unique index, filled with `rand.Text()` of `crypto/rand` (Go 1.24). The text has 26 characters today, and a later Go version may return a longer one, so the column is not cut to that length.",
           "why": "a guest who sees booking 1042 tries 1043, and two bookings a week apart show how many the hotel sells. Wrong: `return strconv.FormatInt(id, 10), nil`, with the key of the new row. Right, in the `CREATE TABLE`: `public_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, UNIQUE KEY bookings_public_id (public_id)`, and in `func (s *Service) Place(ctx context.Context, in PlaceInput) (string, error)`: `publicID := rand.Text()` before the insert and `return publicID, nil` after the commit.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks which ids a client sees in a URL or a payload, and whether one of them is the key of a table.",
+              "coverage": "no deterministic check: the reviewer asks which ids a client sees in a URL or a payload, and whether one of them is the key of a table. For an id in an event or in a call between modules, a key is accepted only under the exceptions of GOISO-019.",
               "status": "draft"
             }
           ],
@@ -482,8 +516,8 @@
           "scope": "go",
           "keyword": "MUST NOT",
           "title": "A module changes no table of another module.",
-          "rule": "A migration of a module **MUST NOT** change a table of another module, not even to add a column. The module creates a table of its own, keyed by the id of the other module in a plain column (GOISO-007).",
-          "why": "the migrations of the owner would no longer describe its table, and its next change could break a column that it does not know. Wrong, in `internal/billing/migrations/`: `ALTER TABLE bookings ADD COLUMN tax_code VARCHAR(20) NULL, ALGORITHM=INSTANT;`. Right, in the same folder: `CREATE TABLE booking_taxes (booking_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, tax_code VARCHAR(20) NOT NULL);`.",
+          "rule": "A migration of a module **MUST NOT** change a table of another module, not even to add a column. The module creates a table of its own, keyed by the public id of the row of the other module in a plain column (GOISO-007).",
+          "why": "the migrations of the owner would no longer describe its table, and its next change could break a column that it does not know. Wrong, in `internal/billing/migrations/`: `ALTER TABLE bookings ADD COLUMN tax_code VARCHAR(20) NULL, ALGORITHM=INSTANT;`. Right, in the same folder: `CREATE TABLE booking_taxes (booking_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY, tax_code VARCHAR(20) NOT NULL);`.",
           "checks": [
             {
               "tool": "sqlc",
@@ -501,7 +535,7 @@
           "keyword": "MUST",
           "title": "Data of another module is kept as a copy.",
           "rule": "Data that another module owns and that this module needs while it runs **MUST** be copied to a table of this module and kept up to date by a consumer of the events of the owner, instead of being asked for in each request. There are two exceptions: a value that has to be current at that moment is asked for (GOISO-013), and a value that the owner never changes is stored when the row is written (GOPERS-024).",
-          "why": "the list of invoices then still works when the guest module is slow or down, and one query of this module reads it. Wrong, for each request: `name, err := s.guests.NameOf(ctx, in.GuestID)`. Right, in the consumer of the events of the guest module: `err = q.SaveGuestName(ctx, db.SaveGuestNameParams{GuestID: event.GuestID, Name: event.Name})`, and in the list: `SELECT invoices.id, guest_names.name FROM invoices LEFT JOIN guest_names ON guest_names.guest_id = invoices.guest_id;`. The `LEFT JOIN` keeps an invoice whose guest name has not arrived yet.",
+          "why": "the list of invoices then still works when the guest module is slow or down, and one query of this module reads it. Wrong, for each request: `name, err := s.guests.NameOf(ctx, in.GuestID)`. Right, in the consumer of the events of the guest module: `err = q.SaveGuestName(ctx, db.SaveGuestNameParams{GuestID: event.GuestID, Name: event.Name})`, and in the list: `SELECT invoices.public_id, guest_names.name FROM invoices LEFT JOIN guest_names ON guest_names.guest_id = invoices.guest_id;`. The `LEFT JOIN` keeps an invoice whose guest name has not arrived yet.",
           "checks": [
             {
               "tool": "review",
@@ -519,7 +553,7 @@
           "keyword": "MAY",
           "title": "A value that never changes is copied once.",
           "rule": "A value of another module that its owner never changes, such as the guest of a booking, **MAY** be stored when the row is written, with no consumer that keeps it up to date.",
-          "why": "no event will ever report a change of it, so the consumer would be code that never runs. Without it: `err = q.UpdateInvoiceGuest(ctx, db.UpdateInvoiceGuestParams{GuestID: event.GuestID, BookingID: event.BookingID})`, in a consumer of billing. With it: `err = q.InsertInvoice(ctx, db.InsertInvoiceParams{BookingID: in.BookingID, GuestID: stay.GuestID, DueOn: in.DueOn})`, and nothing else.",
+          "why": "no event will ever report a change of it, so the consumer would be code that never runs. Without it: `err = q.UpdateInvoiceGuest(ctx, db.UpdateInvoiceGuestParams{GuestID: event.GuestID, BookingID: event.BookingID})`, in a consumer of billing. With it: `err = q.InsertInvoice(ctx, db.InsertInvoiceParams{PublicID: publicID, BookingID: in.BookingID, GuestID: stay.GuestID, DueOn: in.DueOn})`, and nothing else.",
           "checks": [
             {
               "tool": "review",
@@ -579,8 +613,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A shared cache entry is the same for every user.",
-          "rule": "A cached value that users share **MUST** be the same for each of them. Data of one user, such as a permission or a personal price, is added after the value has come out of the cache and is never stored in the shared entry.",
-          "why": "the first user fills the entry and everybody after that gets it, so a guest sees the buttons of the staff. Wrong: `c.cache.Set(ctx, roomKey(in.RoomID), RoomView{Room: room, CanEdit: in.IsStaff}, roomTTL)`. Right: `c.cache.Set(ctx, roomKey(in.RoomID), room, roomTTL)`, and in the HTTP handler: `view := RoomView{Room: room, CanEdit: user.IsStaff()}`.",
+          "rule": "A cached value that users share **MUST** be the same for each of them. Data of one user, such as a permission or a personal price, is added after the value has come out of the cache and is never stored in the shared entry. A record that only some users may see is no shared value: its key also holds the user, because a hit skips the query that is scoped by the user (GOHTTP-030).",
+          "why": "the first user fills the entry and everybody after that gets it, so a guest sees the price of somebody else. Wrong: `c.cache.Set(ctx, roomKey(in.RoomID), RoomView{Room: room, Price: price}, roomTTL)`. Right: `c.cache.Set(ctx, roomKey(in.RoomID), room, roomTTL)`, and after the value has come out of the cache: `view := RoomView{Room: room, Price: price}`, with the price of this guest.",
           "checks": [
             {
               "tool": "review",

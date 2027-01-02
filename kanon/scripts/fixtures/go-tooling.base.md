@@ -3,15 +3,20 @@ paths:
   - '**/go.mod'
   - '**/go.sum'
   - '**/go.work'
-  - '**/.golangci.yml'
+  - '**/.golangci.y*ml'
   - '**/kanon.golangci.yml'
   - '**/sqlc.yaml'
   - '**/.env.example'
-  - '**/docker-compose*.yml'
-  - '**/Dockerfile'
+  - '**/docker-compose*.y*ml'
+  - '**/compose*.y*ml'
+  - '**/Dockerfile*'
   - '.factory/recipe.yml'
   - '.github/**'
   - '**/scripts/**'
+  - '**/*.sh'
+  - '**/*.go'
+  - '**/Makefile'
+  - '**/tools/**'
 ---
 
 # Go tooling and CI
