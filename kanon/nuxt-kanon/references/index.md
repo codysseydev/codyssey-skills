@@ -8,7 +8,7 @@ The pack's rules are written for Nuxt 4 on Nitro 2. The rules live in the catalo
 
 The rule issues (#387 and #395 to #398) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only, plus any notes of the catalog file, such as the "What is NOT a violation" list of `nuxt-page.md`. The `paths` globs and the section headings in the five catalog files are proposed; the owner has not decided on them.
 
-The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`. Only the globs of `nuxt-page.md` also match an app that keeps its pages in the project root instead of `app/`. The globs of `nuxt-server.md` and `nuxt-page.md` also match a layer in `layers/`.
+The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`. Only the globs of `nuxt-page.md` and `nuxt-structure.md` also match an app that keeps its pages in the project root instead of `app/`; for `nuxt-structure.md` that is how a file outside `app/` reaches `NUXT-001`. The globs of `nuxt-structure.md`, `nuxt-server.md` and `nuxt-page.md` also match a layer in `layers/`; those of `nuxt-data.md` and `nuxt-tooling.md` do not.
 
 ## Layers
 
@@ -74,6 +74,32 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `NUXT-001` | Each kind of code has one folder. | new |
+| `NUXT-002` | The source folder and the folder names keep their defaults. | new |
+| `NUXT-003` | Framework functions are used without an import. | new |
+| `NUXT-004` | Project code is imported explicitly, by its path. | new |
+| `NUXT-005` | Scanning for project code is off in the root config. | new |
+| `NUXT-006` | A project component is imported in the file that uses it. | new |
+| `NUXT-007` | Component folders are not registered, and an unknown component is a type error. | new |
+| `NUXT-008` | A component file carries the full component name. | new |
+| `NUXT-009` | The pages folder holds only pages. | new |
+| `NUXT-010` | Middleware, plugin and layout folders hold only what Nuxt registers. | new |
+| `NUXT-011` | A page is thin. | new |
+| `NUXT-012` | A page and a layout have one root element. | new |
+| `NUXT-013` | Route middleware does not call useRoute. | new |
+| `NUXT-014` | Route middleware returns its redirect or its stop. | new |
+| `NUXT-015` | A layer is a folder in layers with its own nuxt.config.ts. | new |
+| `NUXT-016` | Code outside a layer reaches it through its alias. | new |
+| `NUXT-017` | Code in a layer does not use the app aliases or import from the app. | new |
+| `NUXT-018` | Paths in the config of a layer are absolute. | new |
+| `NUXT-019` | A local module is a file that Nuxt finds by itself. | new |
+| `NUXT-020` | nuxt.config.ts only declares. | new |
+| `NUXT-021` | The config sets a compatibility date. | new |
+| `NUXT-022` | Generated folders are not edited or imported by path. | new |
+| `NUXT-023` | A project setting lives in nuxt.config.ts, and the small config files are tracked. | new |
+| `NUXT-024` | The root tsconfig.json is not pointed at source folders. | new |
+
+Every entry of this table is `candidate`.
 
 ### `nuxt-data.md`
 
@@ -153,13 +179,13 @@ What a Nuxt app needs where a lower layer reads differently. A `settled` row nam
 
 | # | lower layer | what it says | what a Nuxt app has | settled by | status |
 |---|---|---|---|---|---|
-| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. TypeScript 6.0.3 applies `noUncheckedSideEffectImports` by default, so that flag holds in all four files without a line. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | `NUXTTOOL-004`, `NUXTTOOL-007` | settled |
-| b | the `vue-kanon` rules that will name `import { ref } from 'vue'` (none is written yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | the Overrides table in `SKILL.md`, #395 | candidate |
+| a | TS-001 and TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` sets `strict` and holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. All four turn on `strict`. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. TypeScript 6.0.3 applies `noUncheckedSideEffectImports` by default, so that flag holds in all four files without a line. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | `NUXTTOOL-004`, `NUXTTOOL-007` | settled |
+| b | the `vue-kanon` examples that show `import { ref } from 'vue'` (no rule demands it yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | `NUXT-003`: `app/` uses them with no import, and types and files that Nuxt does not build keep theirs | settled |
 | c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it works through the packages that pnpm hoists, and it exits 1 with `hoist: false`. So the `package.json` of the Nuxt app pins `vue-tsc` and `typescript` 6.0.3 exactly, and `tsc` 7 is used only in `.ts`-only packages. | `NUXTTOOL-006` | settled |
 
 Sources, read on 2026-12-27:
 
-- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and a value for the other two goes in `sharedTsConfig` and `nodeTsConfig`. On TypeScript 6.0.3 no line is needed, because the flag is on by default: https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/, read on 2027-01-02, and runs of `nuxt typecheck` and `vue-tsc` without the flag on 2027-01-01.
+- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27 (again on 2027-01-02, for `strict`). A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and a value for the other two goes in `sharedTsConfig` and `nodeTsConfig`. On TypeScript 6.0.3 no line is needed, because the flag is on by default: https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/, read on 2027-01-02, and runs of `nuxt typecheck` and `vue-tsc` without the flag on 2027-01-01.
 - Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27. The runs in a pnpm workspace, with and without `hoist: false`, are of 2027-01-01.
 
 ## Upstream statements a rule could contradict
@@ -183,13 +209,13 @@ Rows C1 to C16 were read again at their pinned commits on 2026-12-27, and C17 wa
 | C11 | where shared state lives | a small app without server rendering may use a singleton composable or a VueUse global-state helper; Pinia is for server rendering, Nuxt and larger apps | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/state-management.md | Pinia for shared state | candidate |
 | C12 | component test tooling | Vitest for unit tests and for components that render headlessly, Vue Test Utils as the low-level library, Testing Library as an alternative, a browser-based runner where styles or native events matter | https://github.com/vuejs/docs/blob/f66b582/src/guide/scaling-up/testing.md, live at https://vuejs.org/guide/scaling-up/testing.html | Vitest with Vue Test Utils | candidate |
 | C13 | `$fetch` | right for requests that an event triggers; `useFetch` or `useAsyncData` for initial data; `$fetch` alone in setup can fetch twice. A rule that bans `$fetch` outright would contradict both sources | https://github.com/nuxt/nuxt/blob/d764c80/docs/1.getting-started/12.data-fetching.md, live at https://nuxt.com/docs/4.x/getting-started/data-fetching; https://github.com/antfu/skills/blob/33347c7/skills/nuxt/references/best-practices-data-fetching.md | `useFetch` against `$fetch` | candidate |
-| C14 | auto-imports | auto-import is the default, for framework functions and for the project's own composables, utils and components; an explicit import goes through `#imports`; `imports.autoImport: false` turns auto-import off, and `imports.scan: false` turns it off for the project's own composables and utils only | https://github.com/nuxt/nuxt/blob/d764c80/docs/3.guide/1.concepts/3.auto-imports.md, live at https://nuxt.com/docs/4.x/guide/concepts/auto-imports | explicit against auto imports | `server/`: contradicted by `NUXTSRV-015`; `app/`: candidate |
-| C15 | composable imports | a composable imports another one directly when a root `composables/index.ts` barrel exists; auto-import is fine in a flat layout | https://github.com/vinayakkulkarni/vue-nuxt-best-practices/blob/4e202e8/skills/nuxt-best-practices/rules/imports-direct-composable-imports.md | explicit against auto imports | candidate |
+| C14 | auto-imports | auto-import is the default, for framework functions and for the project's own composables, utils and components; an explicit import goes through `#imports`; `imports.autoImport: false` turns auto-import off, and `imports.scan: false` turns it off for the project's own composables and utils only | https://github.com/nuxt/nuxt/blob/d764c80/docs/3.guide/1.concepts/3.auto-imports.md, live at https://nuxt.com/docs/4.x/guide/concepts/auto-imports | explicit against auto imports | contradicted by `NUXT-004` and `NUXT-006` for project code, and by `NUXTSRV-015` in `server/`; `NUXT-003` agrees on framework functions (candidate) |
+| C15 | composable imports | a composable imports another one directly when a root `composables/index.ts` barrel exists; auto-import is fine in a flat layout | https://github.com/vinayakkulkarni/vue-nuxt-best-practices/blob/4e202e8/skills/nuxt-best-practices/rules/imports-direct-composable-imports.md | explicit against auto imports | contradicted in part by `NUXT-004`: no auto-import in a flat layout either; the direct import agrees (candidate) |
 | C16 | install bundle | installing one of the two skill repositories whole also installs skills that touch Kanon areas without matching them; the overlay would need an include list | https://github.com/vuejs-ai/skills/tree/198f0cd, https://github.com/antfu/skills/tree/33347c7 | all areas | candidate |
 | C17 | handler functions in `server/` | import the handler function and its helpers from `nuxt/server` explicitly, because the auto-imported functions of the same names are the ones of h3 and behave differently in places | https://github.com/nuxt/nuxt/blob/6c1be3d/docs/3.guide/6.going-further/5.server-imports.md, live at https://nuxt.com/docs/4.x/guide/going-further/server-imports | auto-imported h3 functions | contradicted by `NUXTSRV-005` |
 
 Where the sources disagree with each other, any stance of the pack clashes with one of them. C6 and C7 disagree on props destructure. C4 and C5 disagree with the Vue docs, which recommend `ref()` as the primary API for reactive state (https://vuejs.org/guide/essentials/reactivity-fundamentals.html).
 
-`imports.scan: false` in C14 is the setting closest to the owner decision that project code is imported explicitly. It has limits: components have a setting of their own (`components.dirs`), and with layers it breaks the override of one layer by another. It also does not cover `server/`: on Nuxt 4.7.1 it did not stop the auto-import of `server/utils/`, which has a setting of its own in the check of `NUXTSRV-015`. #395 decides on `imports.scan` for the app.
+`imports.scan: false` in C14 is the setting closest to the owner decision that project code is imported explicitly. It has limits: components have a setting of their own (`components.dirs`), and with layers it breaks the override of one layer by another. `NUXT-005` sets it in the root config, and `NUXT-007` sets `components.dirs` in the root config and in each layer. `imports.scan` does not cover `server/`: on Nuxt 4.7.1 it did not stop the auto-import of `server/utils/`, which has a setting of its own in the check of `NUXTSRV-015`.
 
 A row is not listed where the pack already agrees with the sources: `ref()` as the default, every state property returned from a setup store, `vue-tsc` for the typecheck, validated server input, and `useRuntimeConfig` instead of `process.env`.

@@ -106,9 +106,9 @@ Five folders, five different jobs:
 - `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next
   to `vue-kanon`, `typescript-kanon` and `core-kanon`. Its five rule files (`nuxt-structure.md`,
   `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`, `nuxt-page.md`) are generated from the catalog
-  and hold no rules yet. #395 and #396 add the entries of two families to the catalog. #397, #398
-  and #387 added the `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries as `candidate`; a rule
-  shows in its file once its entry is `active`. `references/index.md` also lists the statements in
+  and hold no rules yet. #395, #397, #398 and #387 added the `nuxt-structure`, `nuxt-server`,
+  `nuxt-tooling` and `nuxt-page` entries as `candidate`, and #396 adds the entries of `nuxt-data`; a
+  rule shows in its file once its entry is `active`. `references/index.md` also lists the statements in
   upstream skills and docs that a rule could contradict. `kanon-pr-audit` audits a Nuxt app the way
   it audits a Vue app (#399).
 - `vue-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/vue-kanon-audit`. It covers

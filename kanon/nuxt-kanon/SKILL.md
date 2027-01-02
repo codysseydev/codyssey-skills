@@ -69,11 +69,15 @@ restates it.
 The `vue-kanon` rules that read differently in a Nuxt app. `vue-kanon` is written for plain
 Vue, where a file imports `ref` from `vue`; in Nuxt the framework functions are
 auto-imported. Where a row exists, the Nuxt rule in the last column decides. The rule
-issues (#387, #395 to #398) add a row for each `vue-kanon` rule that they change. The table is empty
-today. The mechanism is proposed, not yet confirmed by the owner.
+issues (#387, #395 to #398) add a row for each `vue-kanon` rule that they change. The rules in
+the table are `candidate`, so they do not show in the rule files yet. The mechanism is
+proposed, not yet confirmed by the owner.
 
 | `vue-kanon` id | What changes in a Nuxt app | Nuxt rule |
 |---|---|---|
+| `VSFC-004` | A layout file is named in kebab-case, not in PascalCase: `app/layouts/admin-side.vue`. A page file is exempt in `VSFC-004` itself, and `NUXT-009` names it. | `NUXT-010` |
+| `VSFC-005` | The file name alone has the two words, because the folder is not part of the name: `components/base/BaseButton.vue`, not `components/base/Button.vue`. This demand on the file name is a SHOULD, where `VSFC-005` is a MUST. | `NUXT-008` |
+| `VSFC-009` | The file name carries the prefix of the parent also inside a folder, because the folder does not add it: `components/todo/TodoListItem.vue`, not `components/todo/list/Item.vue`. | `NUXT-008` |
 
 ## Layout the rules may name
 
@@ -149,10 +153,10 @@ values are listed there.
 
 ## Status
 
-- The five rule files are generated from the catalog and show no rule yet. #395 and #396
-  add the entries of two families to the catalog. #397, #398 and #387 added the
-  `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries as `candidate`. A rule shows in its
-  file once its entry is `active`.
+- The five rule files are generated from the catalog and show no rule yet. #395, #397, #398
+  and #387 added the `nuxt-structure`, `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries
+  as `candidate`. #396 adds the entries of `nuxt-data`. A rule shows in its file once its
+  entry is `active`.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
 - `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and
