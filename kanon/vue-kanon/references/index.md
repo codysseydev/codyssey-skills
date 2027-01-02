@@ -227,6 +227,30 @@ The entries are `candidate`.
 
 | id | title | From |
 |---|---|---|
+| `VTEST-001` | Vitest with Vue Test Utils runs every unit and component test. | new |
+| `VTEST-002` | The Vitest config builds on the Vite config. | new |
+| `VTEST-003` | Component tests run in jsdom, set once in the Vitest config. | new |
+| `VTEST-004` | Mounted components are unmounted after each test. | new |
+| `VTEST-005` | The guard test runs together with the component tests. | new |
+| `VTEST-006` | A test file is in a `__tests__` folder beside the code it tests. | new |
+| `VTEST-007` | A component test uses props, slots and events, and checks the output. | new |
+| `VTEST-008` | A test does not read or write private state. | new |
+| `VTEST-009` | An element is found by what the user meets. | new |
+| `VTEST-010` | A component is mounted with its children. | new |
+| `VTEST-011` | Every DOM update is awaited. | new |
+| `VTEST-012` | A test does not sleep for a fixed time. | new |
+| `VTEST-013` | The HTML of a component is not kept in a snapshot file. | new |
+| `VTEST-014` | An inline snapshot is small and is not the only assertion. | new |
+| `VTEST-015` | The shared TypeScript test rules hold for component and composable tests. | new |
+| `VTEST-016` | A request is replaced at the HTTP client or at fetch. | new |
+| `VTEST-017` | A component test covers one component, and a flow is a Playwright test. | new |
+| `VTEST-018` | A composable that needs a component is tested inside one. | new |
+| `VTEST-019` | Every test gets a fresh Pinia. | new |
+| `VTEST-020` | A component test uses the real store. | new |
+| `VTEST-021` | A component that needs the router gets a real one. | new |
+| `VTEST-022` | A navigation guard is tested as a function. | new |
+
+The entries are `candidate`.
 
 ### `vue-tooling.md`
 

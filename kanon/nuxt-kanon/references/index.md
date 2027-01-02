@@ -4,11 +4,11 @@ The rule files of `nuxt-kanon`, the id scheme, the format every rule entry follo
 
 ## Source
 
-The pack's rules are written for Nuxt 4 on Nitro 2. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the four rule files below from it, so they are never edited by hand. This index is not generated.
+The pack's rules are written for Nuxt 4 on Nitro 2. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the five rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#395 to #398) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the four catalog files are proposed; the owner has not decided on them.
+The rule issues (#387 and #395 to #398) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only, plus any notes of the catalog file, such as the "What is NOT a violation" list of `nuxt-page.md`. The `paths` globs and the section headings in the five catalog files are proposed; the owner has not decided on them.
 
-The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`, or an app that keeps its pages in the project root instead of `app/`.
+The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`. Only the globs of `nuxt-page.md` also match an app that keeps its pages in the project root instead of `app/`.
 
 ## Layers
 
@@ -26,10 +26,11 @@ A rule of a lower layer is cited by its id and never restated here. A `vue-kanon
 | `nuxt-data.md` | `nuxt-data` | `NUXTDATA` | `useFetch`, `useAsyncData`, `$fetch`, `useState`, payload and cache keys |
 | `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware, Nitro plugins |
 | `nuxt-tooling.md` | `nuxt-tooling` | `NUXTTOOL` | Nuxt CLI, generated types and tsconfig, test utils, build and deploy settings |
+| `nuxt-page.md` | `nuxt-page` | `NUXTPAGE` | fonts, link prefetch, images, head tags, structured data, the caller check of a server handler |
 
 `guard-rows.md` is not a rule file. It holds the guard-test row for `process.env` in `server/`, and it is written by hand.
 
-The family `nuxt-page` (`NUXTPAGE`) joins this table when #387 copies the eleven page rules. `NUXT` is a strict prefix of `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. Ids stay unique because the letters of an id end at the hyphen.
+`NUXT` is a strict prefix of `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. Ids stay unique because the letters of an id end at the hyphen.
 
 The names, families and prefixes are owner decisions of 2026-12-18.
 
@@ -59,7 +60,7 @@ The generator prints an entry in this shape. The catalog field behind each line 
 
 ## Source policy
 
-A rule cites a public documentation page (nuxt.com, v2.nitro.build, v1.h3.dev, vuejs.org, vitest.dev, oxc.rs) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
+A rule cites a public documentation page (nuxt.com, v2.nitro.build, v1.h3.dev, vuejs.org, vitest.dev, oxc.rs, unhead.unjs.io, nodejs.org) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
 
 ## Names rules may cite
 
@@ -111,6 +112,22 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+
+### `nuxt-page.md`
+
+| id | title | From |
+|---|---|---|
+| `NUXTPAGE-001` | Fonts load only through the Nuxt Fonts module, and code uses them through a CSS variable. | `UI-043` |
+| `NUXTPAGE-002` | A `NuxtLink` inside a `v-for` prefetches on interaction, not when it becomes visible. | `UI-049` |
+| `NUXTPAGE-003` | Use `<NuxtImg>` or `<NuxtPicture>`, never `<img>`. | `UI-051` |
+| `NUXTPAGE-004` | An image whose width follows the viewport sets `sizes`; content images take it from one shared constant. | `UI-052` |
+| `NUXTPAGE-005` | Remote image hosts are an exact allowlist. | `UI-054` |
+| `NUXTPAGE-006` | Every page sets its own head tags with `useSeoMeta` or `useHead`. | `UI-056` |
+| `NUXTPAGE-007` | Build head tags with one composable per kind of page. | `UI-057` |
+| `NUXTPAGE-008` | Private and per-visitor pages set `robots` to noindex | `UI-059` |
+| `NUXTPAGE-009` | Emit JSON-LD through `useHead`, never as a `<script>` in a template. | `UI-069` |
+| `NUXTPAGE-010` | A detail page whose content comes from the API also registers JSON-LD | `UI-070` |
+| `NUXTPAGE-011` | A server handler that purges a cache or changes data checks its caller before it acts. | `ACCESS-012` |
 
 ## Clashes with the layers below
 

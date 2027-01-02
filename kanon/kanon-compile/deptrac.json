@@ -37,7 +37,9 @@
           "Framework",
           "Shared"
         ],
-        "allow": "{cross_module_allowed}"
+        "allow": "{cross_module_allowed}",
+        "tests_allow": "{cross_module_test_allowed}",
+        "tests_beside_code": true
       },
       "proof_params": {
         "modules": [
@@ -46,6 +48,9 @@
         ],
         "cross_module_allowed": [
           "Orders\\PlaceOrder\\OrderPlaced"
+        ],
+        "cross_module_test_allowed": [
+          "Orders\\Order\\Order"
         ]
       }
     },
@@ -56,7 +61,9 @@
           "Framework",
           "Shared"
         ],
-        "allow": "{cross_module_allowed}"
+        "allow": "{cross_module_allowed}",
+        "tests_allow": "{cross_module_test_allowed}",
+        "tests_beside_code": true
       },
       "proof_params": {
         "modules": [
@@ -65,6 +72,9 @@
         ],
         "cross_module_allowed": [
           "Orders\\PlaceOrder\\OrderPlaced"
+        ],
+        "cross_module_test_allowed": [
+          "Orders\\Order\\Order"
         ]
       }
     },

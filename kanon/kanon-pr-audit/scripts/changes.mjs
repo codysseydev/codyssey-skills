@@ -288,7 +288,7 @@ export const isBinary = (file, text) => BINARY_NAME.test(file) && text.includes(
 // ---- CLI -----------------------------------------------------------------------------------
 
 // What no stack audits. A committed vendor folder would fill the note.
-const NEVER_AUDITED = /^(?:vendor|\.next|\.open-next|\.wrangler|\.claude\/worktrees)\/|(?:^|\/)node_modules\/|^next-env\.d\.ts$/;
+export const NEVER_AUDITED = /^(?:vendor|\.next|\.open-next|\.wrangler|\.claude\/worktrees)\/|(?:^|\/)node_modules\/|^next-env\.d\.ts$/;
 
 function parseArgs(argv) {
   const args = { worktree: false };
