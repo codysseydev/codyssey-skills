@@ -453,8 +453,16 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
     const first = statement.text.split('\n').find((line) => !isCommentLine(line));
     if (first !== undefined) problems.push(`${statement.file}: a top-level statement is no declaration, import or row and would be dropped: ${first.trim()}`);
   }
+  // One test file holds the declarations of every row file, so a name has one declaration. A pair that TypeScript allows, such as
+  // overloads or a `const` and a `type` of one name, is refused too: two statements of one name cannot be told apart below.
   const declaredBy = new Map();
-  for (const statement of all.filter((s) => s.row === undefined)) for (const name of statement.names) declaredBy.set(name, statement);
+  const placeOf = (statement) => `${statement.file} (ts block ${statement.block + 1})`;
+  for (const statement of all.filter((s) => s.row === undefined)) {
+    for (const name of statement.names) {
+      if (declaredBy.has(name)) problems.push(`${name} is declared twice, in ${placeOf(declaredBy.get(name))} and in ${placeOf(statement)}; rename one`);
+      else declaredBy.set(name, statement);
+    }
+  }
   const rowsById = new Map();
   for (const statement of all.filter((s) => s.row !== undefined)) {
     if (!rowsById.has(statement.row)) rowsById.set(statement.row, statement);

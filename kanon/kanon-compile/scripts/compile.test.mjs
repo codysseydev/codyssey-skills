@@ -4565,6 +4565,36 @@ test('guard rows: a missing row, an undeclared name, a repeated ID and a missing
   assert.deepEqual(usedNames("guardRow({ id: 'x', judge: (m) => ok ? (a && NAME) : c, files: SOURCE });").free.sort(), ['NAME', 'SOURCE', 'guardRow'], 'a name in a ternary branch counts, and a lowercase name that is not called does not');
 });
 
+test('guard rows: a name that two statements declare is a problem that names both places, across the row files, in one file and in the helper', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-dup-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fence = '```';
+  const block = (...lines) => [`${fence}ts`, ...lines, fence, ''].join('\n');
+  const helper = block("const SOURCE = ['src/**'];", 'function guardRow(row: unknown): void {', '  void row;', '}');
+  const row = (id, ...before) => block(...before, `guardRow({ id: '${id}', files: SOURCE, pattern: ENV_READ });`);
+  const build = (a, b) => {
+    writeFileSync(path.join(dir, 'a.md'), a);
+    writeFileSync(path.join(dir, 'b.md'), b);
+    return buildGuardFile(dir, 'a.md', [{ id: 'X-001', text: 'X-001: t.', rows: 'a.md' }, { id: 'X-002', text: 'X-002: t.', rows: 'b.md' }]);
+  };
+  const first = helper + row('X-001', 'const ENV_READ = /a/;');
+  assert.deepEqual(build(first, row('X-002')).problems, []);
+  const two = build(first, row('X-002', 'const ENV_READ = /b/;'));
+  assert.deepEqual(two.problems, ['ENV_READ is declared twice, in a.md (ts block 2) and in b.md (ts block 1); rename one']);
+  assert.equal(two.ts, '');
+  const one = (...lines) => build(first + block(...lines), row('X-002')).problems;
+  assert.deepEqual(one('let ENV_READ = 1;'), ['ENV_READ is declared twice, in a.md (ts block 2) and in a.md (ts block 3); rename one']);
+  assert.deepEqual(one('type SOURCE = string;'), ['SOURCE is declared twice, in a.md (ts block 1) and in a.md (ts block 3); rename one']);
+  assert.deepEqual(one("import { a as b } from 'node:path';", 'const [b] = [1];'), ['b is declared twice, in a.md (ts block 3) and in a.md (ts block 3); rename one']);
+  assert.deepEqual(one('function f(a: string): void;', 'function f(a: unknown): void {', '  void a;', '}'), ['f is declared twice, in a.md (ts block 3) and in a.md (ts block 3); rename one']);
+  assert.deepEqual(one('const Mode = { A: 1 } as const;', 'type Mode = keyof typeof Mode;'), ['Mode is declared twice, in a.md (ts block 3) and in a.md (ts block 3); rename one']);
+});
+
+test('guard rows: the real row files declare each name once', () => {
+  const wanted = guardFiles.flatMap((file) => statementsOf(file, readKanon(file)).filter((s) => s.row).map((s) => ({ id: s.row, text: `${s.row}: t.`, rows: file })));
+  assert.deepEqual(buildGuardFile(path.join(repoRoot, 'kanon'), guardFiles[0], wanted).problems, []);
+});
+
 test('guard rows: a statement is not split inside a template literal or a block comment that has text in column 0', () => {
   const block = ['const a = `', 'const b = 1;', 'function c() {}', '${1 +', '2}', '`;', 'const d = 2;', '/*', 'const e = 3;', '*/', 'const f = 4;'].join('\n');
   const parts = splitStatements(block);
