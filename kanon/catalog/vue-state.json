@@ -314,7 +314,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "State and getters leave a store through storeToRefs.",
-          "rule": "A component or a composable reads state and getters as `store.count`, or takes them out with `storeToRefs(store)`. While setup runs, it does not destructure them from the store and does not copy them into a variable (`const total = cart.total`). One exception: a ref that holds a draft the user edits may start as a copy, as VREACTIVE-013 says. Inside a `computed`, an event handler or another function that runs later, both are allowed. Actions are destructured from the store directly. **MUST**.",
+          "rule": "A component or a composable reads state and getters as `store.count`, or takes them out with `storeToRefs(store)`. While setup runs, it does not destructure them from the store and does not copy them into a variable (`const total = cart.total`). Inside a `computed`, an event handler or another function that runs later, both are allowed. Actions are destructured from the store directly. One exception: a ref that holds a draft the user edits may start as a copy, as VREACTIVE-013 says. **MUST**.",
           "why": "destructuring copies the value of that moment. After `const { count } = store` and a call of `increment()`, `count` was still 0, while the ref from `storeToRefs(store)` and `store.count` were 1 (Pinia 4.1.1). The page shows the old number, and there is no error.",
           "checks": [
             {

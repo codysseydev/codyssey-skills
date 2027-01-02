@@ -580,12 +580,12 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A watcher is created while setup runs, or stopped by hand.",
-          "rule": "A watcher is created while setup runs. After a top-level `await` in `<script setup>` that is still the case, and the part of a lifecycle hook before its first `await` counts too. A watcher that is created later (after an `await` in another function, in a timer, in an event handler) is stopped with the function that `watch` returns, or together with the `effectScope` that holds it. A watcher that has to live as long as the app, at module level, in a plugin or in the setup function of a store, is outside this rule. **MUST**.",
-          "why": "Vue stops a watcher together with the component that is active when the watcher is created. After an `await` in an async composable no component is active. A watcher made there kept running after the component was gone (Vue 3.5.48), and Vue printed no warning. Each visit to the page then adds one more.",
+          "rule": "A watcher is created while setup runs. After a top-level `await` in `<script setup>` that is still the case, and the part of `onMounted` before its first `await` counts too. A watcher that is created later (after an `await` in another function, in a timer, in an event handler) is stopped with the function that `watch` returns, or together with the `effectScope` that holds it. A watcher that has to live as long as the app, at module level, in a plugin or in the setup function of a store, is outside this rule. **MUST**.",
+          "why": "Vue stops a watcher together with the component that is active when the watcher is created. After an `await` in an async composable no component is active. A watcher made there kept running after the component was gone (Vue 3.5.48), and Vue printed no warning. Each visit to the page then adds one more. In `onUpdated` every update added one more watcher: after three updates, three were running.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for `watch` and `watchEffect` in an event handler, in a timer and below an `await` in a function, and for the line that stops it or its `effectScope`. Oxlint `vue/no-watch-after-await` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not the check.",
+              "coverage": "no deterministic check: a reviewer looks for `watch` and `watchEffect` in an event handler, in a timer, in a lifecycle hook other than `onMounted`, and below an `await` in a function, and for the line that stops it or its `effectScope`. Oxlint `vue/no-watch-after-await` does not fire in `<script setup>` or in a `.ts` file, the only forms this pack allows, so it is not the check.",
               "status": "draft"
             }
           ],
