@@ -98,7 +98,7 @@ jobs, application services, middleware.
 - Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent
   models. A handler with nothing to return **MAY** return `void`. A list of
   same-shaped report rows **MAY** stay a list of arrays.
-- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by. Work that no signed-in user started (AUTH-003) has no acting user either; its command carries the ids of the records it works on. A job that continues what a user started carries that user's id.
+- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by. Work that no signed-in user started (AUTH-003) has no acting user either; its command carries the ids of the records it works on. A job that continues what a user started carries that user's id and passes it on with the command.
 - A handler **MAY** check, start or end a session through a module-owned session
   contract (for example `assertAvailable()`, `start($accountId)`, `end()`),
   implemented by an adapter that holds the guard and the session. It still **MUST
@@ -125,9 +125,7 @@ jobs, application services, middleware.
 - A console command or queued job **MUST NOT** duplicate use-case logic; it
   dispatches the same command or query the controller uses, to the same handler.
   One exception: when that handler looks the record up for its user and no signed-in
-  user started this work (AUTH-003), the work has a command and a handler of its own,
-  and both handlers call the same model method, so the use-case logic still exists
-  once.
+  user started this work (AUTH-003), the work has a command and a handler of its own. Both handlers call the same model method for the change, so the use-case logic still exists once.
 - A command or query **MUST** declare one typed constructor property per input field
   and the controller **MUST** fill each from the request by name; a command or query
   **MUST NOT** carry a request-shaped `array` of attributes.
@@ -171,9 +169,7 @@ jobs, application services, middleware.
   the trait, and for a model inside an array or a plain object. A job that carries
   the id passes it on to the handler or the contract it calls (ORCH-048). A deleted
   row is then an exception inside the job's `handle()`: a `ModelNotFoundException`, or
-  the 403 exception of AUTH-003 when the handler looks the record up for a user. The
-  job lists the one its handler throws in the `FailOnException` middleware
-  (ORCH-046), and `failed()` is called.
+  the 403 exception of AUTH-003 when the handler looks the record up for a user. When a retry cannot fix what the handler throws, and it cannot bring a deleted row back, the job lists that exception in the `FailOnException` middleware (ORCH-046), and `failed()` is called.
 - Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.
 - A queued job **MUST** fail at once on a domain failure a retry cannot fix (the
   `FailOnException` job middleware) and let infrastructure errors propagate so
