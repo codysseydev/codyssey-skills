@@ -15,49 +15,783 @@
       "heading": "Routes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-001",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each module registers its own routes.",
+          "rule": "A module **MUST** register its routes in one function of its own package, such as `booking.RegisterRoutes`, and only a program under `cmd/` or a test of the module calls it. A module with webhooks has a second such function (GOHTTP-003). A module cannot import the module that signs users in (GOISO-002), so `cmd/` passes in the authentication wrapper and the way to read the signed-in user, behind a small interface that the module declares (GOISO-011).",
+          "why": "the routes of a module then stand beside the code that answers them, and `main` does not grow with every endpoint. Wrong, in `cmd/api/main.go`: `mux.HandleFunc(\"POST /bookings\", placeBooking)`. Right, in `internal/booking/http.go`: `type SignIn interface { Require(next http.Handler) http.Handler; GuestID(ctx context.Context) (int64, error) }` and `func RegisterRoutes(mux *http.ServeMux, bookings *Service, signIn SignIn, log *slog.Logger)`, and in `cmd/api/main.go`: `booking.RegisterRoutes(mux, bookings, guests, logger)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the registration function of the module holds every route of it, and whether `cmd/` or another module registers one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, ServeMux https://pkg.go.dev/net/http#ServeMux"
+          ],
+          "from": "HTTP-001",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-002",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each user intent has one route.",
+          "rule": "Each user intent **MUST** have one route of its own. No HTTP handler reads from the body which action to take, and no intent can be reached by two routes, such as a status in a `PATCH` beside a route that cancels.",
+          "why": "one route for several intents forces one authorization check to fit all of them, and with two routes for one intent a check that is added to one is missing in the other. Wrong: `mux.Handle(\"PATCH /bookings/{id}\", signIn.Require(http.HandlerFunc(a.change)))`, where `a.change` holds `switch req.Action { case \"cancel\":`. Right: `mux.Handle(\"POST /bookings/{id}/cancel\", signIn.Require(http.HandlerFunc(a.cancel)))`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which intents each route serves, and whether another route leads to the same change.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Blog, Routing Enhancements for Go 1.22 https://go.dev/blog/routing-enhancements"
+          ],
+          "from": "HTTP-002",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-003",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Webhook routes sit behind a signature check.",
+          "rule": "Webhook routes, the ones that the server of a vendor calls, **MUST** have a registration function of their own and a wrapper that checks the signature, and they sit outside user authentication and outside `http.CrossOriginProtection`. A signature that covers the body is checked against the raw bytes, and the wrapper then puts the body back for the next HTTP handler. A signature that our code computes is compared with `hmac.Equal`. Three cases differ: an SDK of the vendor may do these checks when it gets the raw body, a public-key signature goes through a verify function, and where a vendor signs other data, such as selected fields, the code signs what the vendor documents. The age of a message is the topic of GOHTTP-035.",
+          "why": "no user is signed in, so the signature is what proves the sender, and `http.CrossOriginProtection` is a check for browsers. Parsing and encoding again can change a space or the order of the keys, and the check then refuses a message that is genuine. A comparison with `==` can take longer the more bytes fit, which helps somebody who guesses. Wrong: `encoded, err := json.Marshal(event)` and `if string(signature) == string(h.sign(sentAt, encoded)) {`. Right, for a vendor that signs the time of sending and the body: `raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))`, `if err != nil { h.fail(w, r, fmt.Errorf(\"%w: %v\", ErrWebhookUnreadable, err)); return }`, `sentAt := r.Header.Get(\"AcmePay-Sent-At\")`, `signature, err := hex.DecodeString(r.Header.Get(\"AcmePay-Signature\"))`, `if err != nil || !hmac.Equal(signature, h.sign(sentAt, raw)) { h.fail(w, r, ErrWebhookUnsigned); return }` and, before the next HTTP handler, `r.Body = io.NopCloser(bytes.NewReader(raw))`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which bytes the signature check reads, how it compares, and whether user authentication or `http.CrossOriginProtection` wraps a webhook route.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package crypto/hmac, Equal https://pkg.go.dev/crypto/hmac#Equal",
+            "Package net/http, CrossOriginProtection https://pkg.go.dev/net/http#CrossOriginProtection"
+          ],
+          "from": "HTTP-027",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Handlers",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-004",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An HTTP handler parses, calls one use case and answers.",
+          "rule": "An HTTP handler **MUST** do three things and no more: parse the request, call one use case and write the response. It holds no business rule, it builds and calls no domain type that has rules, and its file does not import `database/sql`. The HTTP code of a module lives in files named `http.go` or `<action>_http.go`, because the lint finds them by that name.",
+          "why": "the same rule then holds when a worker or a subcommand (GOISO-022) calls the use case. Wrong: `if b.Status == StatusCancelled {` before the call, in the HTTP handler. Right, as all that follows the parsing: `if err := a.bookings.Cancel(r.Context(), CancelInput{GuestID: guestID, BookingID: id}); err != nil { a.fail(w, r, err); return }` and `w.WriteHeader(http.StatusNoContent)`. Here `a.fail` writes what the mapping function of GOHTTP-022 returns.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "depguard with a rule set `files: [\"**/internal/**/*http.go\"]` and a `deny` entry for the package `database/sql` with a `desc` reports an import of `database/sql` in a file whose name ends in `http.go`. It does not see the same import in a file with another name, a call through an interface, a file behind a build tag that is not set or for another operating system, or a line with `//nolint:depguard // reason`. A misspelt key or a wrong glob prints `0 issues.` and exits 0.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an HTTP handler decides anything about the business, calls more than one use case, or sits in a file with another name.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "golangci-lint, depguard https://golangci-lint.run/docs/linters/configuration/#depguard"
+          ],
+          "from": "ORCH-047",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-005",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "An HTTP handler does not call another one.",
+          "rule": "An HTTP handler **MUST NOT** call another HTTP handler. Work that two of them share moves into a use case that both call. A wrapper that calls the next HTTP handler is not such a call.",
+          "why": "each of them writes a status, and only the first one that is written reaches the client. Two that read the body do not work either, because it can be read only once. Wrong, in the HTTP handler that moves a booking to another room: `a.cancel(w, r)`, followed by `a.place(w, r)`, whose 201 is lost behind the 204 of the cancellation. Right: `id, err := a.bookings.Rebook(r.Context(), in)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a function that takes an `http.ResponseWriter` passes it to another HTTP handler, outside a wrapper.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-022",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Middleware",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-006",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Endpoints that invite abuse have a rate limit.",
+          "rule": "An endpoint that invites abuse, such as register, sign-in, sending a mail again or a password reset, **MUST** have a rate limit. This pack names no package for it: the project picks a wrapper or a proxy in front of the server.",
+          "why": "without a limit a script tries thousands of passwords, or fills the mailbox of a stranger. Wrong: `mux.HandleFunc(\"POST /sign-in\", s.signIn)`, with no limit in front of the server either. Right: `mux.Handle(\"POST /sign-in\", limit(http.HandlerFunc(s.signIn)))`, where `limit` is the wrapper that `cmd/` passes in.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each such endpoint where its limit is set, in a wrapper or in the proxy.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-007",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A wrapper adds authentication.",
+          "rule": "An HTTP handler that changes state, or that reads data which belongs to somebody, **MUST** sit behind a wrapper function that authenticates the caller. The registration function puts the wrapper around each such route. A sensitive action, such as a payment, also asks for a verified email address. Four kinds of route stay outside: a read that is public, a link that meets GOHTTP-030, a webhook (GOHTTP-003), and an endpoint that by its nature has no signed-in user yet, such as register, sign-in and password reset.",
+          "why": "`ServeMux` has no groups of routes, so nothing adds the wrapper to a route that is registered without it, and one look at the registration function shows the gap. Wrong: `mux.HandleFunc(\"POST /bookings/{id}/cancel\", a.cancel)`. Right: `mux.Handle(\"POST /bookings/{id}/cancel\", signIn.Require(http.HandlerFunc(a.cancel)))`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each route without the wrapper which of the four kinds it is.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, ServeMux https://pkg.go.dev/net/http#ServeMux"
+          ],
+          "from": "HTTP-006",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Input parsing",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-008",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each write action has its own request struct and parse function.",
+          "rule": "A write action that takes data from the client, in the body, in the query string or as a file, **MUST** have a request struct of its own and one parse function. The parse function turns the request into the input struct of the use case, or returns one error that lists every wrong field with a message, and that error answers 422. A body that the decoder cannot read answers 400. No parse function serves two actions, and no struct tag holds a validation rule. A write without such data, for example a delete, gets only the id from the path and the signed-in user.",
+          "why": "the request struct has the shape that the client sends, the input struct has the types that the use case works with, and the compiler checks the step between them. A validation tag is text that the compiler does not read. Wrong: ``RoomID string `json:\"room_id\" validate:\"required\"` ``. Right: `func parsePlace(w http.ResponseWriter, r *http.Request, guestID int64) (PlaceInput, error)`, which fills a `placeRequest`, holds checks such as `if req.RoomID == \"\" { invalid.add(httpjson.FieldError{Field: \"room_id\", Message: \"is required\"}) }`, and then returns the error with `if len(invalid.Fields) > 0 { return PlaceInput{}, &invalid }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each write action has its own request struct and parse function, and whether one answer names every wrong field.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 422 Unprocessable Content https://www.rfc-editor.org/rfc/rfc9110#name-422-unprocessable-content"
+          ],
+          "from": "ORCH-025, HTTP-009",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-009",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A missing field is never taken for a value.",
+          "rule": "A parse function **MUST** settle every field that the use case reads: it refuses a request without a required field, it passes an optional field on as a pointer or with a set-flag (GOHTTP-010), or it fills in a default that stands in the code. A required field whose zero value is also a valid value, such as a `bool` or a count that may be 0, is a pointer in the request struct, and the input struct gets the plain value.",
+          "why": "a field that is missing from the JSON keeps its zero value and the decoder returns no error, so a request that forgot the children is stored as a booking without any. Wrong: `Children: req.Children`, from a field `Children int`. Right: `if req.Children == nil { invalid.add(httpjson.FieldError{Field: \"children\", Message: \"is required\"}) }` and, after the return for wrong fields (GOHTTP-008), `Children: *req.Children`. Right, for a default: `board := BoardRoomOnly // a request that names no board is for the room alone`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each field of the input struct what the use case gets when the client leaves it out.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-010",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-010",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "A request struct can mark the fields that were sent.",
+          "rule": "An update that changes only the fields the client sent **MAY** mark each of them as sent: with a pointer, where nil means not sent, or with a set-flag. A pointer is nil for a missing field and for `null` alike, so a field that the client can clear with `null` takes the set-flag.",
+          "why": "without a mark an update cannot tell a field that the client emptied from one that it left out. Without it: `if req.Note != \"\" { note = req.Note }`, which never clears a note. With it: `Guests *int` for a number that can only change, and `Note Change[string]` for a text that can go, where `type Change[T any] struct { Sent bool; Value *T }` has the method `func (c *Change[T]) UnmarshalJSON(text []byte) error { c.Sent = true; return json.Unmarshal(text, &c.Value) }`. The decoder calls that method for `null` and not for a missing field, as long as the field is no pointer itself.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether `null` has a meaning of its own for a field that is marked by a pointer.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-033",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-011",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An unknown JSON field is refused.",
+          "rule": "A parse function that reads JSON from our own clients **SHOULD** refuse a field that it does not know, with `DisallowUnknownFields`, and the answer is 400. A field that the use case no longer reads leaves the request struct, so that it is refused as well. A webhook is the exception: its body comes from a vendor, who may add a field at any time.",
+          "why": "by default the decoder skips such a field without a word, so a client that sends `late_arrival` gets a 204 and believes that it is stored. The decoder names the field only in the text of its error, which is why the answer is a 400 and not a 422 with a list of fields. Wrong: `if err := json.NewDecoder(r.Body).Decode(&req); err != nil {`, which also reads a body of any size. Right: `dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))`, `dec.DisallowUnknownFields()` and `if err := dec.Decode(&req); err != nil { return PlaceInput{}, fmt.Errorf(\"%w: %v\", ErrBodyUnreadable, err) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each decoder for our own clients refuses unknown fields, and whether the use case reads every field of the request struct.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package encoding/json, Decoder.DisallowUnknownFields https://pkg.go.dev/encoding/json#Decoder.DisallowUnknownFields"
+          ],
+          "from": "HTTP-011",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-012",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A date is read with a named layout.",
+          "rule": "A date or a time from a client **MUST** be text in the request struct, and the parse function reads it with `time.Parse` and one named layout: `time.DateOnly` for a calendar day and `time.RFC3339` for an instant.",
+          "why": "03/04 is a day in March in one country and a day in April in another. A `time.Time` field takes only RFC 3339, so the decoder refuses the day `2026-03-01` with an error that does not name the field. `time.Parse` also refuses a day that does not exist, such as 30 February. Wrong: ``CheckIn time.Time `json:\"check_in\"` ``. Right: ``CheckIn string `json:\"check_in\"` `` and `checkIn, err := time.Parse(time.DateOnly, req.CheckIn)`, followed by `if err != nil { invalid.add(httpjson.FieldError{Field: \"check_in\", Message: \"must be a day such as 2026-03-01\"}) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks with which layout each date is read, and whether its error names the field.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package time, Parse https://pkg.go.dev/time#Parse",
+            "Package time, Time.UnmarshalJSON https://pkg.go.dev/time#Time.UnmarshalJSON"
+          ],
+          "from": "HTTP-012",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-013",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A sort or a filter goes through an allow-list.",
+          "rule": "A sort or a filter that the client chooses **MUST** go through an allow-list in the parse function, which turns each word that the client may send into a typed constant, and the module picks the query and its columns by that constant. No Go code builds the text of an `ORDER BY` or a column name from a request. A word that is not on the list is a field error (GOHTTP-008).",
+          "why": "a column name cannot be a query parameter, so the text of the client would become part of the SQL, and a client could sort by a column that it must not see. Wrong: `query += \" ORDER BY \" + r.URL.Query().Get(\"sort\")`. Right, in `parseSort`: `switch sort := BookingSort(s); sort { case SortCheckIn, SortCreated: return sort, true }`, followed by `return \"\", false`, and in the use case: `case SortCreated: rows, err = s.q.ListBookingsByCreated(ctx, params)`, with the error, and a sort that no case names (GOLANG-008), handled after the `switch`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether any text from a request reaches a query other than as a parameter.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go documentation, Avoiding SQL injection risk https://go.dev/doc/database/sql-injection"
+          ],
+          "from": "HTTP-013",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-014",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A wire word becomes a typed constant before the use case.",
+          "rule": "The parse function **MUST** turn a word of a closed set into its typed constant (GOLANG-006) before the use case runs. The input struct holds the named type, never the bare text, and a word outside the set is a field error.",
+          "why": "Go converts any text to the named type, so a word that nobody checked ends up in the database. Wrong: `Board: Board(req.Board)`. Right: `func parseBoard(s string) (Board, bool) { switch board := Board(s); board { case BoardRoomOnly, BoardBreakfast: return board, true }; return \"\", false }`, and in the parse function `parsed, ok := parseBoard(req.Board)` and `if !ok { invalid.add(httpjson.FieldError{Field: \"board\", Message: \"must be room_only or breakfast\"}) }`, then `board = parsed`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the input struct holds a bare text for a closed set, and whether a conversion to the named type has a check beside it.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-035",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-015",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The parse function keeps its own check of a field.",
+          "rule": "A check of a field **MUST** stay in the parse function, with its message, also when the constructor of a domain type makes the same check (GOLANG-010).",
+          "why": "the constructor guards every way into the domain, but it knows no field names, so its error alone gives the client no field, and a 500 when the mapping function does not know it. Wrong, as the only check: `stay, err := NewStay(in.CheckIn, in.CheckOut)` in the use case. Right, beside that constructor, in the parse function once both days could be read: `if !checkOut.After(checkIn) { invalid.add(httpjson.FieldError{Field: \"check_out\", Message: \"must be after check_in\"}) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each error of a domain constructor which check in the parse function catches the same input first.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-014",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-016",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "The request struct is no database struct.",
+          "rule": "The request struct **MUST NOT** be a params struct that sqlc generates or a struct that holds a row of a table, and it is not converted to one as a whole. The use case fills each column by name from its input struct. A column that holds JSON may still take the content of one field as the client sent it.",
+          "why": "every field of such a struct becomes a column that the client can write, and the decoder ignores upper and lower case when it matches names, so a body with `\"publicid\"` and `\"guestid\"` changes the booking of another guest. Wrong: `var params db.SetBookingDetailsParams` and `err := json.NewDecoder(r.Body).Decode(&params)`. Right: `err := s.q.SetBookingDetails(ctx, db.SetBookingDetailsParams{PublicID: in.BookingID, GuestID: in.GuestID, Guests: guests, Note: note})`, where the guest is the signed-in one (GOHTTP-029).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the body is decoded into a generated struct or a row, and whether a struct is converted to one.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-015",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-017",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A list endpoint has a default and a maximum limit.",
+          "rule": "An endpoint that returns a list **MUST** bound it: the parse function uses a default when the client sends no limit, and a limit outside the range from 1 to the maximum is a field error. The query always gets a limit.",
+          "why": "a list grows with the business, and `?limit=1000000` reads all of it into memory. Wrong: `limit, _ := strconv.Atoi(r.URL.Query().Get(\"limit\")) //nolint:errcheck // zero means all rows`. Right: `const ( defaultLimit = 25; maxLimit = 100 )`, `limit := defaultLimit` and, when the client sends one, `n, err := strconv.Atoi(s)`, `if err != nil || n < 1 || n > maxLimit { invalid.add(httpjson.FieldError{Field: \"limit\", Message: \"must be a number from 1 to 100\"}) }` and `limit = n`. A wrong one is never used, because the parse function returns the field error.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks how many rows each list endpoint returns at most, and where that number stands.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-036",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-018",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A malformed id is a 404.",
+          "rule": "The parse function **MUST** check the form of an id in the path and, for a text that cannot be an id, return the not-found error of the module, the same one as for a record that does not exist. The mapping function answers 404, and no use case runs. The check asks for no exact length, because `rand.Text` may return longer texts later.",
+          "why": "`{id}` in a `ServeMux` pattern takes any text, so a malformed id costs a query, and one that the database refuses comes back as an error and a 500. Wrong: `id := r.PathValue(\"id\")`, passed on as it is. Right: `var publicIDPattern = regexp.MustCompile(\"^[A-Z2-7]{26,64}$\")`, and in `parseBookingID`: `if !publicIDPattern.MatchString(id) { return \"\", ErrBookingNotFound }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether every id in a path is checked before the use case, and whether the answer differs from that for a missing record.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, ServeMux https://pkg.go.dev/net/http#ServeMux",
+            "Package net/http, Request.PathValue https://pkg.go.dev/net/http#Request.PathValue",
+            "Package crypto/rand, Text https://pkg.go.dev/crypto/rand#Text"
+          ],
+          "from": "HTTP-031",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Responses",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-019",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A create answers 201, a change answers 204.",
+          "rule": "An HTTP handler that creates something **MUST** answer 201 with the new id, which the use case returns. A state change and a delete answer 204 with no body, and a read answers 200. Register is the one exception (GOHTTP-034).",
+          "why": "the status alone tells the client what happened, and the id leads it to the new booking without a second request for the list. Wrong, after a create: `w.WriteHeader(http.StatusOK)`. Right: `id, err := a.bookings.Place(r.Context(), in)`, `if err != nil { a.fail(w, r, err); return }` and `a.respond(w, r, http.StatusCreated, httpjson.Body[placeResponse]{Data: placeResponse{ID: id}})`, and after a cancellation `w.WriteHeader(http.StatusNoContent)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which status each HTTP handler writes when all goes well, and whether a 201 carries the id.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 201 Created https://www.rfc-editor.org/rfc/rfc9110#name-201-created",
+            "RFC 9110, 204 No Content https://www.rfc-editor.org/rfc/rfc9110#name-204-no-content"
+          ],
+          "from": "HTTP-016, HTTP-017",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-020",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each endpoint has its own response struct.",
+          "rule": "Each endpoint that answers with a body **MUST** have a response struct of its own that names every field with a `json` tag. A row of a table and a map built by hand are never encoded. A field that is not always there is a pointer with `omitempty`, or a `time.Time` with `omitzero`.",
+          "why": "an encoded row sends every column that is added later, a password hash included, and nothing checks the keys of a map. `omitempty` also leaves out `false` and 0, so a field where these are answers is a pointer, and it does not leave out a zero `time.Time`, which `omitzero` does. Wrong: `a.respond(w, r, http.StatusOK, row)` and `a.respond(w, r, http.StatusOK, map[string]any{\"id\": row.PublicID})`. Right: a `showResponse` with the fields ``ID string `json:\"id\"` ``, ``Note *string `json:\"note,omitempty\"` `` and ``CancelledAt time.Time `json:\"cancelled_at,omitzero\"` ``.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what type each HTTP handler encodes, and whether a field that is left out can hold `false` or 0.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package encoding/json, Marshal https://pkg.go.dev/encoding/json#Marshal"
+          ],
+          "from": "HTTP-018, HTTP-030, HTTP-023",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-021",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Success bodies have one shape.",
+          "rule": "A success body **MUST** have keys in snake_case and hold its object or its list under `data`. A collection adds `meta` and `links`, and an empty one is `[]`, not `null`. An instant is RFC 3339 text, and a calendar day is text such as `2026-03-01`.",
+          "why": "a client then reads every endpoint with the same code. A nil slice encodes as `null`, and a client that loops over it fails. A `time.Time` encodes as RFC 3339 by itself, with fractions of a second when it has them, but for a calendar day that adds a time and a zone which nobody chose. Wrong: `var items []listItem`, encoded with no booking in it. Right: `items := make([]listItem, 0, len(bookings))`, which gives `{\"data\":[],\"meta\":{\"limit\":25},\"links\":{}}`, and `CheckIn: b.CheckIn.Format(time.DateOnly)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the body of each endpoint has this shape, and what an empty list looks like.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package encoding/json, Marshal https://pkg.go.dev/encoding/json#Marshal",
+            "Package time, Time.MarshalJSON https://pkg.go.dev/time#Time.MarshalJSON"
+          ],
+          "from": "HTTP-021, HTTP-022",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Error to status mapping",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-022",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "An HTTP handler does not pick an error status.",
+          "rule": "An HTTP handler **MUST NOT** map an error to a status itself. One function in the HTTP layer of each module takes the error and returns the status and the problem body (GOHTTP-026), and HTTP handlers, parse functions and wrappers all hand their errors to it. It tests the module's own errors with `errors.Is` or `errors.AsType` (GOERR-003), and no driver or vendor type (GOERR-006). An error that it does not know answers 500 with a fixed text, and the text of the error goes to the log and never to the client. A request that the client gave up is not logged as a fault of ours (GOERR-002).",
+          "why": "otherwise two HTTP handlers answer the same error with two statuses, and the text of an unknown error shows a host name or a query to a stranger. A module knows only its own errors (GOISO-002), so each has its own function, while the code that writes the JSON may be shared (GOISO-006). Wrong, in an HTTP handler: `if errors.Is(err, ErrBookingNotFound) { http.Error(w, err.Error(), http.StatusNotFound); return }`. Right, in an HTTP handler: `a.fail(w, r, err)`, which logs what has to be logged and writes the result of `func problemOf(err error) httpjson.Problem`. That function has lines such as `case errors.Is(err, ErrBookingNotFound): return httpjson.NewProblem(http.StatusNotFound, \"There is no such booking.\")`, and it ends with `return httpjson.NewProblem(http.StatusInternalServerError, \"Something went wrong on our side.\")`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "errorlint with `errorf: false`, `comparison: true` and `asserts: true` reports `==`, `!=`, a `switch` and a type check on an error. It does not see an `==` straight after some standard library calls, such as `sql.ErrNoRows` after `(*sql.Row).Scan` or `io.EOF` after `io.Reader.Read`, and it does not see whether one function holds all the mapping.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether one function of the module holds every error status, and whether the text of an unknown error can reach the client.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package errors, AsType https://pkg.go.dev/errors#AsType",
+            "golangci-lint, errorlint https://golangci-lint.run/docs/linters/configuration/#errorlint"
+          ],
+          "from": "ORCH-024",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-023",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A conflict with the current state answers 409.",
+          "rule": "An error that says that the current state does not allow the action, such as a booking that is already cancelled, **SHOULD** answer 409. Invalid input answers 422 (GOHTTP-008). A taken email address at register answers neither (GOHTTP-034).",
+          "why": "after a 409 the client loads the booking again, after a 422 it marks a field, and with one status for both it cannot know which to do. Wrong: `case errors.Is(err, ErrAlreadyCancelled): return httpjson.NewProblem(http.StatusUnprocessableEntity, \"The booking is already cancelled.\")`. Right: `case errors.Is(err, ErrAlreadyCancelled): return httpjson.NewProblem(http.StatusConflict, \"The booking is already cancelled.\")`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each 409 and 422 whether the same request could succeed in another state.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 409 Conflict https://www.rfc-editor.org/rfc/rfc9110#name-409-conflict",
+            "RFC 9110, 422 Unprocessable Content https://www.rfc-editor.org/rfc/rfc9110#name-422-unprocessable-content"
+          ],
+          "from": "MD-034",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-024",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A vendor status is never passed on.",
+          "rule": "An answer to our client **MUST NOT** carry the status of a vendor. The gateway turns a failed call into a named error of the module (GOERR-006, GOISO-016), and the mapping function answers that error with 502.",
+          "why": "a 401 of the vendor says that our secret is wrong, but our client takes it for the end of its own session and signs the guest out. Wrong: `return httpjson.NewProblem(resp.StatusCode, \"The payment failed.\")`. Right, in the gateway, when the status of the vendor is not a success: `return fmt.Errorf(\"%w: status %d\", ErrPaymentsFailed, resp.StatusCode)`, and in the mapping function: `case errors.Is(err, ErrPaymentsFailed): return httpjson.NewProblem(http.StatusBadGateway, \"The payment provider reported a fault.\")`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which status the client gets for each way a vendor call can fail.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 502 Bad Gateway https://www.rfc-editor.org/rfc/rfc9110#name-502-bad-gateway"
+          ],
+          "from": "INT-017",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-025",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A refused right is a named error that answers 403.",
+          "rule": "The gate, which is the wrapper or the use case that checks a right, **MUST** hand out a named error of the module when the user has no right to the action, and the mapping function answers that error with 403. No HTTP handler builds a 403, and neither does a wrapper. In a use case that has looked up a record, this holds for a record that the user may see, and any other is a 404 (GOHTTP-030). A wrapper that checks a capability runs before any lookup, so it gives the same 403 for every id (GOHTTP-032).",
+          "why": "each way to the action then gives the same answer, and a worker that calls the use case gets an error that it can test. Wrong, in an HTTP handler: `http.Error(w, \"forbidden\", http.StatusForbidden)`. Right, in the use case, for a booking that the guest may see: `if row.BookedBy != in.GuestID { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden) }`, and in the mapping function: `case errors.Is(err, ErrCancelForbidden): return httpjson.NewProblem(http.StatusForbidden, \"Only the guest who made the booking can cancel it.\")`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where each 403 is written, and, where it follows a lookup, whether the user may see the record that it speaks of.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 403 Forbidden https://www.rfc-editor.org/rfc/rfc9110#name-403-forbidden"
+          ],
+          "from": "AUTH-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-026",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An error response is a problem details object.",
+          "rule": "An error response that our code writes **MUST** be an RFC 9457 problem details object: content type `application/problem+json`, with `type`, `title`, `status` and `detail`. A validation failure adds an extension member that lists each field and its message. The plain text 404 and 405 that `ServeMux` writes itself stay as they are.",
+          "why": "a client then reads every error of ours with the same code. With the type `about:blank` the title is the text of the status. For 422 `http.StatusText` still gives the older phrase Unprocessable Entity, and that is fine. A catch-all route `/` that turns the 404 into a problem would take the 405 away, because it also matches a request with the wrong method. Wrong: `http.Error(w, \"room_id is required\", http.StatusUnprocessableEntity)`. Right: `return Problem{Type: \"about:blank\", Title: http.StatusText(status), Status: status, Detail: detail}`, and for a validation failure the body `{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"Some fields are not valid.\",\"errors\":[{\"field\":\"room_id\",\"message\":\"is required\"}]}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each error body that our code writes has the content type and the four members, wrappers included.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9457, The Problem Details JSON Object https://www.rfc-editor.org/rfc/rfc9457#section-3",
+            "RFC 9457, Extension Members https://www.rfc-editor.org/rfc/rfc9457#section-3.2",
+            "RFC 9457, about:blank https://www.rfc-editor.org/rfc/rfc9457#section-4.2.1",
+            "Package net/http, ServeMux https://pkg.go.dev/net/http#ServeMux"
+          ],
+          "from": "HTTP-021",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Timeouts",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-027",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An HTTP server sets its four timeouts.",
+          "rule": "An `http.Server` **MUST** set `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout` and `IdleTimeout` to explicit values.",
+          "why": "left at zero, `ReadTimeout` and `WriteTimeout` mean no limit, and the other two fall back to `ReadTimeout`, so a slow client can hold a connection open as long as it likes. A streaming endpoint extends its own deadline with `http.NewResponseController(w).SetWriteDeadline`, each time before the old one has passed, because a later call does not bring it back. Wrong: `http.ListenAndServe(\":8080\", mux)`, which sets none of them. Right, in an `http.Server`: `ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each `http.Server` sets all four, and whether an endpoint that streams extends its deadline in time.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, Server https://pkg.go.dev/net/http#Server",
+            "Package net/http, ResponseController.SetWriteDeadline https://pkg.go.dev/net/http#ResponseController.SetWriteDeadline"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-028",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An outbound call has a timeout and a deadline.",
+          "rule": "An outbound call **MUST** use an `http.Client` with `Timeout` set and a context that carries a deadline, never `http.DefaultClient` or the package-level `http.Get`. Code that repeats a failed call states how many times it tries and how long it waits.",
+          "why": "`http.DefaultClient`, which `http.Get` uses, has no timeout, so a vendor that hangs holds our request with it. `Timeout` is the limit of the client for every call, and the context gives one call its own limit and ends it when the guest goes away. The attempts of a worker are the topic of `go-concurrency.md`. Wrong: `resp, err := http.Get(g.baseURL + \"/v1/charges/\" + invoiceID)`. Right, in `cmd/api/main.go` (GOISO-017): `Client: &http.Client{Timeout: acmePayTimeout}`, and in the gateway for each call: `callCtx, cancel := context.WithTimeout(ctx, acmePayCallTimeout)`, `defer cancel()`, `req, err := http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+\"/v1/charges/\"+invoiceID, http.NoBody)` and, after the check of that error, `resp, err := g.client.Do(req)`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "noctx, which has no settings, reports `http.NewRequest`, `http.Get` and `client.Get`, because these calls take no context; contextcheck, which has none either, reports `context.Background()` or `context.TODO()` that is passed on, also through a helper, and in an HTTP handler that has the context of the request. noctx does not look at `slog`. Neither sees a `Timeout` left at zero or a deadline that does not fit, and contextcheck does not see a helper itself when it takes no context.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each client sets `Timeout`, where the deadline of each call is set, and whether a repeated call states its attempts and its waits.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, Client https://pkg.go.dev/net/http#Client",
+            "golangci-lint, noctx https://golangci-lint.run/docs/linters/configuration/#noctx",
+            "golangci-lint, contextcheck https://golangci-lint.run/docs/linters/configuration/#contextcheck"
+          ],
+          "from": "INT-007",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Authentication at the edge",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOHTTP-029",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Identity comes from the verified user.",
+          "rule": "An authorization decision **MUST** rest on the user that the authentication wrapper has verified, never on the request. A user id, a team id or a role that the client writes into the body, the query string or a header proves nothing. A signed or token link that meets GOHTTP-030 takes the place of the user.",
+          "why": "a client can write any id into a body, so a use case that trusts it lets one guest act as another. Wrong: `in := CancelInput{GuestID: req.GuestID, BookingID: id}`. Right: `guestID, err := a.signIn.GuestID(r.Context())`, `if err != nil { a.fail(w, r, err); return }` and then `CancelInput{GuestID: guestID, BookingID: id}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where each user id, team id and role that an input struct carries comes from.",
+              "status": "draft"
+            }
+          ],
+          "from": "AUTH-001",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-030",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A lookup of owned data is scoped in the SQL.",
+          "rule": "A lookup of data that belongs to somebody **MUST** be scoped by the actor inside the SQL: the query takes the id and the actor, and the use case returns the not-found error of the module when no row comes back. The answer is 404, the same as for a record that does not exist. To fetch by id and compare afterwards is not scoping. One exception: a route without a signed-in user may find a record by a link whose signature the server verifies, or by a token that a secure generator made, such as `rand.Text`. A public id alone is no token, but it may be part of a signed link. Such a link opens nothing beyond its purpose, and it has an end date or can be withdrawn. Only a harmless one that shows no private data, such as a link to unsubscribe, may live forever.",
+          "why": "the id in a path is easy to change, and with the same answer for both cases a guest cannot learn which ids exist. A check after the lookup is one line that the next use case forgets. A public id stands in addresses, mails and logs, so it is no secret, even though it is random. Wrong: `SELECT id, guest_id, status FROM invoices WHERE public_id = ?;` and then `if invoice.GuestID != in.GuestID {`. Right: `SELECT id, status FROM invoices WHERE public_id = ? AND guest_id = ?;`, with `if errors.Is(err, sql.ErrNoRows) { return ErrInvoiceNotFound }`, and any other error goes on as GOERR-006 says.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each query on owned data whether the actor is in its `WHERE`, and for each link what it opens and how it ends.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "RFC 9110, 404 Not Found https://www.rfc-editor.org/rfc/rfc9110#name-404-not-found",
+            "Package crypto/rand, Text https://pkg.go.dev/crypto/rand#Text"
+          ],
+          "from": "AUTH-002, AUTH-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-031",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The ownership check runs before any state check.",
+          "rule": "The ownership check **MUST** run before any check of the state, and so does the check of the right to the action (GOHTTP-025). A stranger gets the same 404 for a cancelled booking as for one that does not exist, and never a 409.",
+          "why": "a 409 for a stranger says that the booking exists and what state it is in. Wrong: `if err := b.Cancel(s.now()); err != nil {`, on a booking that was found by its id alone, before `if row.BookedBy != in.GuestID {`. Right: first `row, err := q.GetBookingForUpdate(ctx, db.GetBookingForUpdateParams{PublicID: in.BookingID, GuestID: in.GuestID})`, where `q` runs in the transaction of the change, with `if errors.Is(err, sql.ErrNoRows) { return ErrBookingNotFound }` and `if err != nil { return fmt.Errorf(\"find booking %s: %v\", in.BookingID, err) }` (a context that has ended comes before that, see GOERR-006), then `if row.BookedBy != in.GuestID { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden) }`, and last, on the booking `b` that is built from the row, `if err := b.Cancel(s.now()); err != nil { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, err) }`. The check of the state sits in that method (`go-usecases.md`): `if b.status == StatusCancelled { return ErrAlreadyCancelled }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what a stranger gets for a record in each of its states.",
+              "status": "draft"
+            }
+          ],
+          "from": "AUTH-008",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-032",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A capability is a typed constant.",
+          "rule": "A capability, which is a right that not every user has, such as paying the invoices of a company, **MUST** be a typed constant of the module, and a wrapper checks it before the HTTP handler runs. No route and no use case names it by a bare text. A user without it gets the named error of GOHTTP-025 for every id alike, so the answer says nothing about a record.",
+          "why": "a typing mistake in a text refuses everybody, or nobody, and no search finds all the places that use the right. Go also takes a bare text where the named type is asked for, so the reviewer looks for it. Wrong: `a.require(\"invoice.pay\", http.HandlerFunc(a.pay))`. Right: `const CapabilityPayInvoices Capability = \"invoices.pay\"` and `mux.Handle(\"POST /invoices/{id}/pay\", signIn.RequireVerified(a.require(CapabilityPayInvoices, http.HandlerFunc(a.pay))))`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each capability is a constant, and whether a wrapper checks it for every route that needs it.",
+              "status": "draft"
+            }
+          ],
+          "from": "AUTH-006",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-033",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each surface has its own sign-in.",
+          "rule": "Each surface **MUST** have its own authentication wrapper and its own credential store, and its wrapper also checks that the account may enter. Routes make a surface when they serve people other than the customers, such as the staff. Admin pages that customers reach with their usual login belong to the customer app and need no second one.",
+          "why": "one mistake in the roles of the guests would otherwise open the back office, and a stolen guest session would work there too. Wrong: `mux.Handle(\"GET /desk/bookings\", guests.Require(http.HandlerFunc(list)))`, with a check for a role `staff` on the guest account. Right, in `cmd/backoffice/main.go`: `desk.RegisterRoutes(mux, staff.NewService(db))`, where the staff module has a table of staff accounts and sessions of its own.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which wrapper and which table of accounts each group of users signs in with.",
+              "status": "draft"
+            }
+          ],
+          "from": "AUTH-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-034",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "Register and sign-in do not reveal an account.",
+          "rule": "Register and sign-in **MUST NOT** show whether an email address has an account. Both do the same work in each case, such as hashing the password, so the time of the answer does not tell either. Register answers a new and a taken address with the same status and the same body, so it sends no new id and no 409: here it is the exception to GOHTTP-019 and GOHTTP-023. Sign-in gives the same answer for an unknown address and for a wrong password.",
+          "why": "otherwise anybody with a list of addresses learns who is a guest of the hotel. A password hash is slow on purpose, so an answer without one comes back visibly sooner. The owner of the address learns the rest by mail, which a worker sends from the outbox after the answer (GOISO-018). Wrong, at register: `case errors.Is(err, ErrEmailTaken): return httpjson.NewProblem(http.StatusConflict, \"This address is taken.\")`. Wrong, at sign-in: `if errors.Is(err, sql.ErrNoRows) { return \"\", ErrSignInFailed }`, before the hash. Right, at register, in the use case, after the hash and its error check: `tx, err := s.db.BeginTx(ctx, nil)`, `if err != nil { return fmt.Errorf(\"register guest: %v\", err) }`, `defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to roll back`, `q := db.New(tx)`, and with `row` as the outbox row of `accountevents.KindRegistered`: `err = q.InsertGuest(ctx, db.InsertGuestParams{Email: in.Email, Salt: salt, Hash: hash})`, `if isDuplicateKey(err) { row, err = outboxRow(accountevents.KindRegisterRepeated, accountevents.RegisterRepeated{Email: in.Email}) }`, `if err != nil { return fmt.Errorf(\"store guest: %v\", err) }`, and in both cases `if err := q.InsertOutboxRow(ctx, row); err != nil { return fmt.Errorf(\"store event: %v\", err) }` and `if err := tx.Commit(); err != nil { return fmt.Errorf(\"register guest: %v\", err) }`. On PostgreSQL the first insert needs a savepoint (GOERR-007). The HTTP handler then writes `w.WriteHeader(http.StatusAccepted)`. Right, at sign-in: `g, err := s.q.FindGuestByEmail(ctx, in.Email)`, `found := err == nil`, `if errors.Is(err, sql.ErrNoRows) { g, err = s.nobody, nil }`, where `nobody` holds a fixed salt and hash, and `if err != nil { return \"\", fmt.Errorf(\"find guest: %v\", err) }`. Then `hash, err := s.hash(in.Password, g.Salt)`, and only after the hash and its own error check the decision: `if fits := subtle.ConstantTimeCompare(hash, g.Hash) == 1; !found || !fits { return \"\", ErrSignInFailed }`. In both, GOERR-006 covers a context that has ended.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what differs between a known and an unknown address in the status, in the body and in the work that takes time.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package crypto/subtle, ConstantTimeCompare https://pkg.go.dev/crypto/subtle#ConstantTimeCompare"
+          ],
+          "from": "HTTP-034",
+          "status": "candidate"
+        },
+        {
+          "id": "GOHTTP-035",
+          "family": "go-http",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An old webhook message is refused.",
+          "rule": "When the signature of the vendor covers the time of sending, the signature check **SHOULD** refuse a message that is older than a tolerance which the project sets, and the default of the vendor's SDK counts as one. The signature is checked first, because nothing else proves the time. The time of sending is not the time of the event: a `created_at` in the body does not count. Where the vendor gives no signed time, there is nothing to check.",
+          "why": "somebody who has captured a message can send it again later, and its signature is still valid. A vendor that tries again sends the same `created_at`, so a check of that date would refuse a genuine message. The clock is a function that `cmd/` passes in (`go-usecases.md`). Wrong: `if h.now().Sub(event.CreatedAt) > webhookTolerance {`. Right, after the signature check of GOHTTP-003: `seconds, err := strconv.ParseInt(sentAt, 10, 64)`, `if err != nil { h.fail(w, r, ErrWebhookUnsigned); return }` and `if h.now().Sub(time.Unix(seconds, 0)) > webhookTolerance { h.fail(w, r, ErrWebhookTooOld); return }`, where `sentAt` is the signed time of sending.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which time the vendor signs, and what happens to a genuine message that arrives again a day later.",
+              "status": "draft"
+            }
+          ],
+          "from": "HTTP-027",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
