@@ -58,13 +58,13 @@ jobs, application services, middleware.
 - A production class **MUST NOT** receive the container itself (`Container`,
   `ContainerInterface`) in its constructor.
 - A class bound as a container singleton **MUST NOT** hold per-request or
-  per-job state. A class the container shares within one request or job to hold such
-  a value (a correlation id for the logs, for example) **MUST** be bound with
+  per-job state. When such a value has to be shared through the container (a
+  correlation id for the logs, for example), its class **MUST** be bound with
   `scoped()`, receive the value in its constructor and never change it afterwards
   (PHP-061). A singleton that receives such a class in its constructor holds that
-  state too, because it keeps the first instance. A scoped class does not replace the
-  command: a handler still receives the acting user and the request fields it works
-  with on its command or query (ORCH-021, ORCH-049). A queue worker has no request to
+  state too, because it keeps the first instance. A scoped class is not a way to hand a
+  handler its input: the acting user and the request fields still reach it as ORCH-021
+  and ORCH-049 say. A queue worker has no request to
   read, so a request value that a job needs is carried in the job's payload.
 
 ## Class shape
@@ -161,11 +161,11 @@ jobs, application services, middleware.
   the `SerializesModels` trait, which `Illuminate\Foundation\Queue\Queueable`
   includes: the payload holds the model's id and the names of its loaded relations.
   If the row is deleted before the job runs, the job fails before its middleware,
-  `handle()` and `failed()` are called, or is dropped silently when it sets
+  `handle()` and `failed()` are called, or is dropped silently when the job sets
   `$deleteWhenMissingModels` or `#[DeleteWhenMissingModels]`; an Eloquent collection
   loses the missing rows and the job runs with the rest. The second happens without
   the trait, and for a model inside an array or a plain object. A job that carries
-  the id passes it on to the handler (ORCH-048). A deleted row is then a
+  the id passes it on to the handler or the contract it calls (ORCH-048). A deleted row is then a
   `ModelNotFoundException` inside the job's `handle()`, where the job middleware
   (`FailOnException`, ORCH-046) and `failed()` can act on it.
 - Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.
