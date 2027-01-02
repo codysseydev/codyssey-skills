@@ -91,10 +91,10 @@ One section per file. Each rule issue fills only its own table.
 | `NUXTSRV-006` | createError holds no internal detail. | new |
 | `NUXTSRV-007` | A cached answer does not reach another user. | new |
 | `NUXTSRV-008` | Input is read with the validated helpers. | new |
-| `NUXTSRV-009` | The validator is a function that throws on bad input. | new |
+| `NUXTSRV-009` | The validator is a function, and bad input is refused. | new |
 | `NUXTSRV-010` | No process.env in server and app code. | new |
 | `NUXTSRV-011` | A private or environment-specific setting is a declared runtimeConfig key. | new |
-| `NUXTSRV-012` | nuxt.config reads no private value from the environment. | new |
+| `NUXTSRV-012` | No private value from the environment is written into the build. | new |
 | `NUXTSRV-013` | No secret in runtimeConfig.public or app.config. | new |
 | `NUXTSRV-014` | Only a repository touches the database or a store. | new |
 | `NUXTSRV-015` | Project code in server is imported with an import line. | new |
@@ -105,7 +105,7 @@ One section per file. Each rule issue fills only its own table.
 | `NUXTSRV-020` | What both sides use is declared once in shared. | new |
 | `NUXTSRV-021` | Server middleware holds only work that every request needs. | new |
 | `NUXTSRV-022` | Server middleware returns no value. | new |
-| `NUXTSRV-023` | A Nitro plugin registers hooks or opens a connection. | new |
+| `NUXTSRV-023` | A Nitro plugin registers hooks, opens a connection or starts a background service. | new |
 
 ### `nuxt-tooling.md`
 
@@ -131,7 +131,7 @@ Sources, read on 2026-12-27:
 
 Statements in upstream agent skills and in the official docs that a Nuxt or Vue rule could contradict. Nothing is installed from these sources (owner decision 2026-12-18). Every statement is paraphrased and cited, not copied. A row stays `candidate` until a rule exists; a rule that contradicts a row names it by its number and changes its status.
 
-All sixteen rows were read again at their pinned commits on 2026-12-27. The two `nuxt/nuxt` pages are pinned on the `main` branch, which holds the docs of Nuxt 5; the docs at the tag `v4.7.1` say the same on both points.
+Rows C1 to C16 were read again at their pinned commits on 2026-12-27, and C17 was read on 2027-01-02. The `nuxt/nuxt` pages of C13 and C14 are pinned on the `main` branch, which holds the docs of Nuxt 5, and the page of C17 on the `4.x` branch; the docs at the tag `v4.7.1` say the same on all three points.
 
 | # | Item | Upstream says (paraphrase) | Source | Rule area | Status |
 |---|---|---|---|---|---|
@@ -148,12 +148,13 @@ All sixteen rows were read again at their pinned commits on 2026-12-27. The two 
 | C11 | where shared state lives | a small app without server rendering may use a singleton composable or a VueUse global-state helper; Pinia is for server rendering, Nuxt and larger apps | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/state-management.md | Pinia for shared state | candidate |
 | C12 | component test tooling | Vitest for unit tests and for components that render headlessly, Vue Test Utils as the low-level library, Testing Library as an alternative, a browser-based runner where styles or native events matter | https://github.com/vuejs/docs/blob/f66b582/src/guide/scaling-up/testing.md, live at https://vuejs.org/guide/scaling-up/testing.html | Vitest with Vue Test Utils | candidate |
 | C13 | `$fetch` | right for requests that an event triggers; `useFetch` or `useAsyncData` for initial data; `$fetch` alone in setup can fetch twice. A rule that bans `$fetch` outright would contradict both sources | https://github.com/nuxt/nuxt/blob/d764c80/docs/1.getting-started/12.data-fetching.md, live at https://nuxt.com/docs/4.x/getting-started/data-fetching; https://github.com/antfu/skills/blob/33347c7/skills/nuxt/references/best-practices-data-fetching.md | `useFetch` against `$fetch` | candidate |
-| C14 | auto-imports | auto-import is the default, for framework functions and for the project's own composables, utils and components; an explicit import goes through `#imports`; `imports.autoImport: false` turns auto-import off, and `imports.scan: false` turns it off for the project's own composables and utils only | https://github.com/nuxt/nuxt/blob/d764c80/docs/3.guide/1.concepts/3.auto-imports.md, live at https://nuxt.com/docs/4.x/guide/concepts/auto-imports | explicit against auto imports | candidate |
+| C14 | auto-imports | auto-import is the default, for framework functions and for the project's own composables, utils and components; an explicit import goes through `#imports`; `imports.autoImport: false` turns auto-import off, and `imports.scan: false` turns it off for the project's own composables and utils only | https://github.com/nuxt/nuxt/blob/d764c80/docs/3.guide/1.concepts/3.auto-imports.md, live at https://nuxt.com/docs/4.x/guide/concepts/auto-imports | explicit against auto imports | `server/`: contradicted by `NUXTSRV-015`; `app/`: candidate |
 | C15 | composable imports | a composable imports another one directly when a root `composables/index.ts` barrel exists; auto-import is fine in a flat layout | https://github.com/vinayakkulkarni/vue-nuxt-best-practices/blob/4e202e8/skills/nuxt-best-practices/rules/imports-direct-composable-imports.md | explicit against auto imports | candidate |
 | C16 | install bundle | installing one of the two skill repositories whole also installs skills that touch Kanon areas without matching them; the overlay would need an include list | https://github.com/vuejs-ai/skills/tree/198f0cd, https://github.com/antfu/skills/tree/33347c7 | all areas | candidate |
+| C17 | handler functions in `server/` | import the handler function and its helpers from `nuxt/server` explicitly, because the auto-imported functions of the same names are the ones of h3 and behave differently in places | https://github.com/nuxt/nuxt/blob/6c1be3d/docs/3.guide/6.going-further/5.server-imports.md, live at https://nuxt.com/docs/4.x/guide/going-further/server-imports | auto-imported h3 functions | contradicted by `NUXTSRV-005` |
 
 Where the sources disagree with each other, any stance of the pack clashes with one of them. C6 and C7 disagree on props destructure. C4 and C5 disagree with the Vue docs, which recommend `ref()` as the primary API for reactive state (https://vuejs.org/guide/essentials/reactivity-fundamentals.html).
 
-`imports.scan: false` in C14 is the setting closest to the owner decision that project code is imported explicitly. It has limits: components have a setting of their own (`components.dirs`), and with layers it breaks the override of one layer by another. #395 decides on it.
+`imports.scan: false` in C14 is the setting closest to the owner decision that project code is imported explicitly. It has limits: components have a setting of their own (`components.dirs`), and with layers it breaks the override of one layer by another. It also does not cover `server/`: on Nuxt 4.7.1 it did not stop the auto-import of `server/utils/`, which has a setting of its own in the check of `NUXTSRV-015`. #395 decides on `imports.scan` for the app.
 
 A row is not listed where the pack already agrees with the sources: `ref()` as the default, every state property returned from a setup store, `vue-tsc` for the typecheck, validated server input, and `useRuntimeConfig` instead of `process.env`.

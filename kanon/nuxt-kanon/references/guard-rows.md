@@ -23,7 +23,7 @@ export default defineNuxtConfig({
 
 ## Server code reads settings through the runtime config
 
-Code in `server/` reads a setting with `useRuntimeConfig`, not from `process.env`. Nuxt fills `runtimeConfig` from the `NUXT_` environment variables when the server starts, and converts and types the values (https://nuxt.com/docs/4.x/guide/going-further/runtime-config, read 2026-12-27). `nuxt.config.ts` is outside `server/` and may read a value that is not private at build time (`NUXTSRV-012`). Tests are exempt, since TSTEST-005 in `typescript-kanon` lets a test set a variable and restore it: files named `*.test.*` or `*.spec.*`, and folders named `test`, `tests` or `__tests__`. The rule is `NUXTSRV-010`.
+Code in `server/` reads a setting with `useRuntimeConfig`, not from `process.env`. Nuxt fills `runtimeConfig` from the `NUXT_` environment variables when the server starts, and converts and types the values (https://nuxt.com/docs/4.x/guide/going-further/runtime-config, read 2026-12-27). `nuxt.config.ts` is outside `server/` and may read a value at build time, but not a private one that ends up in the build (`NUXTSRV-012`). Tests are exempt, since TSTEST-005 in `typescript-kanon` lets a test set a variable and restore it: files named `*.test.*` or `*.spec.*`, and folders named `test`, `tests` or `__tests__`. The rule is `NUXTSRV-010`.
 
 Oxlint `node/no-process-env` does not replace this row: it misses `const { env } = process` and `import { env } from 'node:process'`. It does cover `app/`, which the row leaves out: the helper reads a `.vue` file as plain text and would report `process.env` in a comment or in page text.
 

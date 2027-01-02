@@ -25,7 +25,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A route file exports one event handler.",
-          "rule": "A file in `server/api/` or `server/routes/` default-exports one event handler, the function that answers a request. It is written with `defineEventHandler`, or with `defineCachedEventHandler` when Nitro stores the answer (`NUXTSRV-007`). A schema, a type or a small helper that only this route uses may stay in its file. Code that another file imports, and every file that is not a route, lives outside the two folders, because Nitro turns every file there into a route. `*.test.ts` and `*.spec.ts` files are not routes. **MUST**.",
+          "rule": "A file in `server/api/` or `server/routes/` default-exports one event handler, the function that answers a request. It is written with `defineEventHandler`, or with `defineCachedEventHandler` when Nitro stores the answer (`NUXTSRV-007`). A handler from `defineWebSocketHandler`, from `defineLazyEventHandler`, from a library or from a wrapper function of the project is fine too. A schema, a type or a small helper that only this route uses may stay in its file. `*.test.ts` and `*.spec.ts` files may stay in the two folders, because they are not routes. Code that another file imports, and any other file that is not a route, lives outside, because Nitro turns the other files there into routes. **MUST**.",
           "why": "a helper file in the wrong folder becomes a broken address, and nothing says so. Tried on Nuxt 4.7.1: a `server/api/helpers.ts` with only a named export built with no warning, and `GET /api/helpers` answered 500. A route file whose handler was a named export instead of the default one did the same.",
           "tags": [
             "handler-shape"
@@ -45,7 +45,9 @@
           ],
           "sources": [
             "https://nuxt.com/docs/4.x/directory-structure/server/api",
-            "https://v1.h3.dev/guide/event-handler"
+            "https://v1.h3.dev/guide/event-handler",
+            "https://nuxt.com/docs/4.x/guide/nitro/websocket",
+            "https://nuxt.com/docs/4.x/directory-structure/server/utils"
           ],
           "status": "candidate"
         },
@@ -55,8 +57,8 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A handler validates its input, calls one function and returns.",
-          "rule": "A handler does three things: it reads and validates its input (`NUXTSRV-008`), calls one function, and returns the result of that function. Business code, such as a price calculation or the steps of placing an order, lives in functions outside `server/api/` and `server/routes/` (`TSDESIGN-001`). The name of its folder is not prescribed: `server/orders/` is only an example. Nitro makes no route of a file in such a folder. **SHOULD**.",
-          "why": "code inside a handler needs an HTTP request to run, while a function with plain arguments can be called from a test or from a second route. For example, a test calls `placeOrder(input, orders)` without starting a server.",
+          "rule": "A handler does three things: it reads and validates its input (`NUXTSRV-008`), calls one function, and returns the result. HTTP work around that call is fine: an access check, a signature check, a status, a header, a redirect, or turning a known error into a status. Business code, such as a price calculation or the steps of placing an order, lives in functions outside `server/api/` and `server/routes/` (`TSDESIGN-001`). The name of its folder is not prescribed: `server/orders/` is only an example. A health check, a proxy, a stream or a handler from a library needs no function of its own. **SHOULD**.",
+          "why": "code inside a handler needs an HTTP request to run, while a function with plain arguments can be called from a test or from a second route. For example, a test calls `placeOrder(input, { orders, now })` without starting a server. Nitro makes no route of a file in a folder such as `server/orders/`.",
           "tags": [
             "handler-shape"
           ],
@@ -69,7 +71,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer reads each handler and looks for a condition, a calculation or a second call that belongs in the function it calls.",
+              "coverage": "no deterministic check: a reviewer reads each handler and looks for a business condition, a calculation or a second business call. The HTTP work that the rule lists is not a finding.",
               "status": "draft"
             }
           ],
@@ -85,8 +87,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "The file name of a route holds its HTTP method.",
-          "rule": "A route file that answers one HTTP method has that method as a suffix: `users.get.ts` answers `GET` and `users.post.ts` answers `POST`. A file with no suffix, such as `users.ts`, answers every method, so it is kept for a handler that is meant to answer them all. **MUST**.",
-          "why": "without the suffix a `DELETE` runs code that was written for a `GET`. Tried on Nuxt 4.7.1: a file with no suffix answered all six methods that were sent. With `users.get.ts` the other methods got a 404, the same as an unknown address, and not a 405 (method not allowed). `HEAD` got the 404 too; it has its own suffix, `.head`.",
+          "rule": "A route file that answers one HTTP method has that method as a suffix: `users.get.ts` answers `GET` and `users.post.ts` answers `POST`. A file with no suffix, such as `users.ts`, answers every method. It is kept for a handler that is meant to answer several methods, such as the catch-all route of an auth library. **MUST**.",
+          "why": "without the suffix a `DELETE` runs code that was written for a `GET`. Tried on Nuxt 4.7.1: a file with no suffix answered all six methods that were sent. With `users.get.ts` the other methods, `OPTIONS` included, got a 404, the same as an unknown address, and not a 405 (method not allowed). `HEAD` got the 404 too; it has its own suffix, `.head`.",
           "tags": [
             "routing-names"
           ],
@@ -99,7 +101,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer opens each new route file with no method suffix and asks whether it is meant to answer every method.",
+              "coverage": "no deterministic check: a reviewer opens each new route file with no method suffix and asks whether it is meant to answer several methods.",
               "status": "draft"
             }
           ],
@@ -144,8 +146,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "No import from nuxt/server.",
-          "rule": "Server code imports nothing from `nuxt/server`, a Nuxt module with its own versions of the h3 functions. It uses the h3 functions that are auto-imported, which means usable with no `import` line, such as `defineEventHandler`, `createError` and `readValidatedBody`. In this pack framework functions are auto-imported, with the names of Nuxt 4 on Nitro 2. The Nuxt docs recommend `nuxt/server` instead. That move belongs with the rules for Nuxt 5. **MUST NOT**.",
-          "why": "the two sets share function names but work on different event objects, and the build does not report a mix. Tried on Nuxt 4.7.1: `readValidatedBody` from `nuxt/server` in an auto-imported `defineEventHandler` answered 500 with the code `NUXT_E8012`, to valid input too. `readBody` and `getQuery` from `nuxt/server` worked in the same place, so a mix can go unnoticed until a handler validates its input. `nuxt/server` also has no `getValidatedRouterParams`, which `NUXTSRV-008` needs.",
+          "rule": "Server code imports nothing from `nuxt/server`, a part of Nuxt with its own versions of the h3 functions. It uses the h3 functions that are auto-imported, which means usable with no `import` line, such as `defineEventHandler`, `createError` and `readValidatedBody`. One case is exempt: a callback of a library that hands over an event of `nuxt/server`, such as `onSuccess` of nuxt-auth-utils. It imports the functions that it calls on that event from `nuxt/server`. **MUST NOT**.",
+          "why": "the two sets share function names but work on different event objects, and the build does not report a mix. Tried on Nuxt 4.7.1: `readValidatedBody` from `nuxt/server` in an auto-imported `defineEventHandler` answered 500 with the code `NUXT_E8012`, to valid input too. `readBody` and `getQuery` from `nuxt/server` worked in the same place, so a mix can go unnoticed until a handler validates its input. `nuxt/server` also has no `getValidatedRouterParams`, which `NUXTSRV-008` needs. In a library callback the event is already the one of `nuxt/server`. The README of nuxt-auth-utils 0.6.5 says to import the functions for it from there, and that the auto-imported ones work on Nuxt 4 but give a type error. The Nuxt docs recommend `nuxt/server` for all server code (row C17 in `index.md`). That move belongs with the rules for Nuxt 5.",
           "tags": [
             "handler-shape"
           ],
@@ -157,7 +159,7 @@
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "Oxlint `no-restricted-imports` with the module name `nuxt/server`, in an `overrides` entry for `server/**`. It reports each `import` from that module and misses `require()`. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
+              "coverage": "Oxlint `no-restricted-imports` with the module name `nuxt/server`, in an `overrides` entry for `server/**`. It reports each `import` from that module and misses `require()`. It also reports the import that the rule allows for a library callback. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
               "status": "draft"
             },
             {
@@ -178,8 +180,8 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "createError holds no internal detail.",
-          "rule": "`createError` is the h3 function that builds an HTTP error. Its `statusMessage`, `message` and `data` hold no internal detail: no SQL error, no file path, no secret and no message of a caught error. The client receives all three in production, at status 500 too. An unexpected error is not wrapped in `createError`: it is thrown again or left uncaught as it is, and for a plain `Error` the client then gets only the text `Server Error`. An original error that goes along with a `createError` is passed as its `cause`, which is not sent to the client. The server does not log a `createError`, so code that answers a caught error with one logs the caught error itself. **MUST NOT**.",
-          "why": "a wrapped error leaks to the client and leaves no trace on the server. Tried on Nuxt 4.7.1: the text of `createError({ statusCode: 500, message })` and of `createError(new Error(text))` reached the client, and nothing was logged. An uncaught plain `Error` was logged and its text was hidden. An error passed as `cause` was not sent and not logged either.",
+          "rule": "`createError` is the h3 function that builds an HTTP error, and the client receives its `statusMessage`, `message` and `data`. The three hold no internal detail: no SQL error, no file path, no secret and no message of a caught error, unless the project wrote that text for the client. Such a text is the message of its own error class or a list of validation issues. An unexpected error is thrown again or left uncaught as it is. A call to another service is the exception: it catches its error and throws a `createError` with its own text, because an uncaught error of `$fetch` passes the status and status text of that service on to the client. The server logs a `createError` only when it has `fatal: true`, so code that answers an unexpected caught error with one logs the caught error itself. An expected case, such as a record that is not found, needs no log. **MUST NOT**.",
+          "why": "a wrapped error can leak to the client and leave no trace on the server. Tried on Nuxt 4.7.1: the text of `createError({ statusCode: 500, message })` and of `createError(new Error(text))` reached the client, and nothing was logged. An uncaught plain `Error` was logged, and the client got only the text `Server Error`. `fatal: true` does not hide the text: the error was logged and the JSON answer held no message or data of it, but the HTML error page still showed both. With an uncaught error of `$fetch`, the client got the status and the status text of the other service. An error passed as `cause` was not sent and not logged.",
           "tags": [
             "handler-shape"
           ],
@@ -191,7 +193,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer reads each `createError` call and looks for the message of a caught error, such as `error.message`, for `createError(error)` and for a whole object passed as `data`.",
+              "coverage": "no deterministic check: a reviewer reads each `createError` call and looks for the message of a caught error, such as `error.message`, for `createError(error)` and for a whole object passed as `data`. Text that the project wrote for the client is fine. The reviewer also looks for a `$fetch` to another service whose error nothing catches.",
               "status": "draft"
             }
           ],
@@ -207,8 +209,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A cached answer does not reach another user.",
-          "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. The user gets into the key through `getKey`, a function that returns the key, or through `varies`, a list of request headers that become part of the key. A `getKey` holds every value that changes the answer: the user id, and the route parameters and the query where the handler reads them. **MUST**.",
-          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. With the user in `getKey`, and also with `varies: ['cookie']`, each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all.",
+          "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. Without `getKey`, the key is the full address plus the headers listed in `varies`, such as `cookie`. A `getKey` function replaces that whole key. Its result then holds every value that changes the answer, the user id included, as a hash: `createHash('sha256').update(JSON.stringify([userId, orderId])).digest('hex')` (from `node:crypto`). **MUST**.",
+          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, did nothing next to a `getKey` that held only the order. A hash has only letters and digits, and with it each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all.",
           "tags": [
             "handler-shape"
           ],
@@ -220,7 +222,7 @@
           "checks": [
             {
               "tool": "unit test",
-              "coverage": "a test of each cached route sends the same request as two users and expects each to get their own answer. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler`.",
+              "coverage": "a test of each cached route sends requests as two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3, and expects each to get their own answer. For a route with no parameter, both users send the same request. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler`.",
               "status": "draft"
             }
           ],
@@ -243,8 +245,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Input is read with the validated helpers.",
-          "rule": "A handler reads the body with `readValidatedBody`, the query with `getValidatedQuery` and the route parameters with `getValidatedRouterParams`. Each of them runs a validator on the input and answers 400 when the validator refuses it (`NUXTSRV-009`). `readBody`, `getQuery`, `getRouterParam` and `getRouterParams` are not used for data the code acts on, and a type argument, as in `readBody<Order>(event)`, checks nothing. Two kinds of input are exempt, and are read with their own function and then parsed: a raw body (`readRawBody`), which the signature check of a webhook needs, and a file upload (`readMultipartFormData`). Code behind the handler does not check the data again (`TSDESIGN-003`). **MUST**.",
-          "why": "a type argument is gone when the code runs, so nothing compares it with the input. Tried on Nuxt 4.7.1: `readBody<User>(event)`, where `User` has a numeric `id`, let through the text `not-a-number` and an extra field `admin`, and an empty body or a body of `null` crashed the handler with a 500. The typecheck reported nothing. `readValidatedBody` answered 400 to both. A number in a route parameter needs more than `z.coerce.number()` of Zod, which accepted `1.5`, and `%20` (a space) as 0; `.int().positive()` refused `1.5`.",
+          "rule": "A handler reads the body with `readValidatedBody`, the query with `getValidatedQuery` and the route parameters with `getValidatedRouterParams`. Each of them runs a validator on the input and answers 400 when the validator refuses it (`NUXTSRV-009`). `readBody`, `getQuery`, `getRouterParam` and `getRouterParams` are not used for data the code acts on, and a type argument, as in `readBody<Order>(event)`, checks nothing. Two kinds of input are read with their own function and then parsed: a raw body (`readRawBody`), which the signature check of a webhook needs, and a file upload (`readMultipartFormData`). A handler that passes the request on unread is exempt, such as a proxy or the route of an auth library. Code behind the handler does not check the data again (`TSDESIGN-003`). **MUST**.",
+          "why": "a type argument is gone when the code runs, so nothing compares it with the input. Tried on Nuxt 4.7.1: `readBody<User>(event)`, where `User` has a numeric `id`, let through the text `not-a-number` and an extra field `admin`, and an empty body or a body of `null` crashed the handler with a 500. The typecheck reported nothing. `readValidatedBody` answered 400 to an empty body, to `null` and to a value of the wrong type. A number in a route parameter needs more than `z.coerce.number()` of Zod, which accepted `1.5`, and `%20` (a space) as 0; `.int().positive()` refused `1.5`.",
           "tags": [
             "validation"
           ],
@@ -271,9 +273,9 @@
           "family": "nuxt-server",
           "scope": "nuxt",
           "keyword": "MUST",
-          "title": "The validator is a function that throws on bad input.",
-          "rule": "The validator passed to the helpers of `NUXTSRV-008` is a function that returns the parsed value and throws on bad input, such as `schema.parse` of Zod or `v.parser(schema)` of Valibot. It is not the schema object, and not `safeParse`, which returns a result object instead of throwing. No schema library is required: a function written by hand that returns the value or throws fits too. A function that only returns `true` or `false` refuses bad input, but the handler then gets the input as it came, with no conversion. A test of the route sends one good and one bad input. **MUST**.",
-          "why": "both wrong forms build. Tried on Nuxt 4.7.1: a schema object answered 400 to valid input too, with the message `fn is not a function`. With `safeParse` bad input passed with a 200, and the handler got the result object in place of the data. With a function that returns `true`, the query value `7` stayed the text `\"7\"`.",
+          "title": "The validator is a function, and bad input is refused.",
+          "rule": "The validator passed to the helpers of `NUXTSRV-008` is a function that returns the parsed value and throws on bad input, such as `schema.parse` of Zod or `v.parser(schema)` of Valibot. It is not the schema object. `safeParse` returns a result object instead of throwing, so it is allowed only when the handler checks `success` before it reads the data, and answers 400 when the check fails. No schema library is required: a function written by hand that returns the value or throws fits too. A function that only returns `true` or `false` refuses bad input, but the handler then gets the input as it came, with no conversion. **MUST**.",
+          "why": "the wrong forms build. Tried on Nuxt 4.7.1: a schema object answered 400 to valid input too, with the message `fn is not a function`. With `safeParse` and nothing that checked `success`, bad input passed with a 200, and the handler got the result object in place of the data. With a function that returns `true`, the query value `7` stayed the text `\"7\"`.",
           "tags": [
             "validation"
           ],
@@ -290,7 +292,7 @@
             },
             {
               "tool": "unit test",
-              "coverage": "a test of each route sends good input and expects success, and sends bad input and expects 400. The first half fails on a schema object, the second on `safeParse`.",
+              "coverage": "a test of each route sends good input and expects success, and sends bad input and expects 400. The first half fails on a schema object, the second on a `safeParse` result that nothing checks.",
               "status": "draft"
             }
           ],
@@ -312,7 +314,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "No process.env in server and app code.",
-          "rule": "Code in `server/` and `app/` does not read `process.env`, the environment variables of the Node process. A handler reads configuration with `useRuntimeConfig(event)`, and the Vue app with `useRuntimeConfig()`. `TSDESIGN-007` allows one module that reads the environment, and here that module is `useRuntimeConfig`. A check for development uses `import.meta.dev`, not `process.env.NODE_ENV`. Tests are exempt, because a test may set a variable and restore it (`TSTEST-005`). **MUST NOT**.",
+          "rule": "Code in `server/` and `app/` does not read `process.env`, the environment variables of the Node process. A handler reads configuration with `useRuntimeConfig(event)`. A Nitro plugin and a task, which Nitro runs outside a request, have no event and use `useRuntimeConfig()`, and so does the Vue app. `TSDESIGN-007` allows one module that reads the environment, and here that module is `useRuntimeConfig`. A check for development uses `import.meta.dev`, not `process.env.NODE_ENV`. Tests are exempt, because a test may set a variable and restore it (`TSTEST-005`). **MUST NOT**.",
           "why": "the browser has no environment variables, so one line in a component gives two values. Tried on Nuxt 4.7.1: `process.env.APP_PROBE` had its value while the server rendered the page and was `undefined` in the browser. In `server/`, a read of `process.env` bypasses the keys that `NUXTSRV-011` declares in one place.",
           "tags": [
             "runtime-config"
@@ -346,8 +348,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A private or environment-specific setting is a declared runtimeConfig key.",
-          "rule": "A setting that is private, or that differs between environments, is a key declared under `runtimeConfig` in `nuxt.config.ts`. Its environment variable has the name that Nuxt derives from the key: `NUXT_`, then the path to the key in capitals, with `_` between the words. `runtimeConfig.payment.secretKey` is filled by `NUXT_PAYMENT_SECRET_KEY`, and `runtimeConfig.public.siteUrl` by `NUXT_PUBLIC_SITE_URL`. The name of the variable goes in `.env.example` (`TYPES-037` in `core.md`). In production the variable is set in the environment of the server, because the built server does not read `.env`. A fixed value that anyone may see may stay in `app.config.ts`. **MUST**.",
-          "why": "Nuxt fills only the keys that exist. Tried on Nuxt 4.7.1: the value of `NUXT_NOT_DECLARED`, a variable with no declared key, was not in the config, and a variable that stood only in `.env` was empty in the built server. The Nuxt docs add that a value of digits only, such as `123456`, becomes a number unless it is quoted.",
+          "rule": "A setting that is private, or that differs between environments, is a key declared under `runtimeConfig` in `nuxt.config.ts`. Its environment variable has the name that Nuxt derives from the key: `NUXT_`, then the path to the key in capitals, with `_` between the words. `runtimeConfig.payment.secretKey` is filled by `NUXT_PAYMENT_SECRET_KEY`, and `runtimeConfig.public.siteUrl` by `NUXT_PUBLIC_SITE_URL`. A key that Nuxt, a module or a layer declares, such as the one that `NUXT_APP_SECRET` fills, needs no second declaration. The name of the variable goes in `.env.example` (`TYPES-037` in `core.md`). In production the variable is set in the environment of the server, because the built server does not read `.env`. A fixed value that anyone may see may stay in `app.config.ts`. **MUST**.",
+          "why": "Nuxt fills only the keys that exist. Tried on Nuxt 4.7.1: the value of `NUXT_NOT_DECLARED`, a variable with no declared key, was not in the config, and a variable that stood only in `.env` was empty in the built server. The Nuxt docs add that a value of digits only, such as `123456`, becomes a number unless the value itself contains double quotes, as in `NUXT_PAYMENT_PIN='\"123456\"'`.",
           "tags": [
             "runtime-config"
           ],
@@ -361,7 +363,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer compares each new `NUXT_` variable with the keys under `runtimeConfig` and with `.env.example`.",
+              "coverage": "no deterministic check: a reviewer compares each new `NUXT_` variable with the keys under `runtimeConfig` and with `.env.example`. A variable whose key Nuxt, a module or a layer declares is fine.",
               "status": "draft"
             }
           ],
@@ -376,9 +378,9 @@
           "family": "nuxt-server",
           "scope": "nuxt",
           "keyword": "MUST NOT",
-          "title": "nuxt.config reads no private value from the environment.",
-          "rule": "`nuxt.config.ts` does not read a private value, such as a password or an API key, from `process.env`. This holds for a default in `runtimeConfig` and for every other option, such as `nitro.storage`. The default of a private key is an empty string, and its `NUXT_` variable fills it when the server starts (`NUXTSRV-011`). A storage driver that needs a password is mounted in a Nitro plugin (`NUXTSRV-014`). **MUST NOT**.",
-          "why": "`nuxt.config.ts` runs when the app is built, so the value is written into the server bundle. Tried on Nuxt 4.7.1: a secret read from `process.env` as a `runtimeConfig` default was readable in a file under `.output/server`, and the server used it when no variable was set at start. Anyone who gets the build output, for example inside a container image, then has the secret. The Nuxt docs say that the options of `nitro.storage` are written into the build too.",
+          "title": "No private value from the environment is written into the build.",
+          "rule": "`nuxt.config.ts` does not read a private value, such as a password or an API key, from `process.env` into a place that is written into the build: a default in `runtimeConfig`, or an option such as `nitro.storage` or `nitro.database`. The default of a private key is an empty string, and its `NUXT_` variable fills it when the server starts (`NUXTSRV-011`). A storage driver or a database connection that needs a password is set up in a Nitro plugin (`NUXTSRV-014`). A secret that only the build uses is exempt, such as a token that uploads source maps or downloads a private layer. **MUST NOT**.",
+          "why": "`nuxt.config.ts` runs when the app is built, so the value is written into the server bundle. Tried on Nuxt 4.7.1: a secret read from `process.env` as a `runtimeConfig` default was readable in a file under `.output/server`, and the server used it when no variable was set at start. Anyone who gets the build output, for example inside a container image, then has the secret. The Nuxt docs say that the options of `nitro.storage` and `nitro.database` are written into the build too.",
           "tags": [
             "runtime-config"
           ],
@@ -390,13 +392,14 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "a search for `process.env` in `nuxt.config.*` lists the lines to judge. It cannot tell a private value from a build setting, so a reviewer reads each hit. The guard row of `NUXTSRV-010` does not judge this file.",
+              "coverage": "a search for `process.env` in `nuxt.config.*` lists the lines to judge. It cannot tell a private value that ends up in the build from a build setting or a token that only the build uses, so a reviewer reads each hit. The guard row of `NUXTSRV-010` does not judge this file.",
               "status": "draft"
             }
           ],
           "sources": [
             "https://nuxt.com/docs/4.x/guide/going-further/runtime-config",
-            "https://nuxt.com/docs/4.x/guide/nitro/storage"
+            "https://nuxt.com/docs/4.x/guide/nitro/storage",
+            "https://nuxt.com/docs/4.x/guide/nitro/database"
           ],
           "status": "candidate"
         },
@@ -443,7 +446,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Only a repository touches the database or a store.",
-          "rule": "A repository is a module that holds the reads and writes of one kind of data, such as orders. Only a repository calls the database, `useStorage`, `useDatabase` or another store. A handler calls a function, and that function calls the repository; a handler or a middleware builds no query. A Nitro plugin that mounts a storage driver or opens the connection at start is exempt (`NUXTSRV-023`). The rule prescribes no database and no library. **MUST**.",
+          "rule": "A repository is a module that holds the reads and writes of one kind of data, such as orders. Only a repository calls the database, `useStorage`, `useDatabase` or another store. A handler calls a function, and that function calls the repository; a handler or a middleware builds no query. The rule prescribes no database and no library. Exempt are a Nitro plugin that mounts a storage driver or opens the connection at start (`NUXTSRV-023`), and a task that migrates or seeds the database. Also exempt are a health check that only tests the connection, and reading the bundled files of `server/assets/` with `useStorage('assets:server')`. **MUST**.",
           "why": "a query in a handler is copied by the next route that needs the same data, and the copies drift. For example, when orders get an `archived` flag, one function `findOpenOrders` in the repository changes instead of a filter in every route.",
           "tags": [
             "repository"
@@ -456,13 +459,15 @@
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "Oxlint `no-restricted-globals` with `useStorage` and `useDatabase`, in an `overrides` entry for `server/api/**`, `server/routes/**` and `server/middleware/**`. It reports both names when they are used with no import. It misses an explicit import, a database client, and a store that is used in another folder by code that is no repository. Oxlint does not merge two `overrides` entries: for a file that both match, the second `no-restricted-globals` list replaces the first. So this list repeats the four names of `NUXTSRV-008`. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
+              "coverage": "Oxlint `no-restricted-globals` with `useStorage` and `useDatabase`, in an `overrides` entry for `server/api/**`, `server/routes/**` and `server/middleware/**`. It reports both names when they are used with no import. It also reports what the rule allows in these folders: `useStorage('assets:server')` and a health check with `useDatabase`. It misses an explicit import, a database client, and a store that is used in another folder by code that is no repository. Oxlint does not merge two `overrides` entries: for a file that both match, the second `no-restricted-globals` list replaces the first. So this list repeats the four names of `NUXTSRV-008`. Ran on planted faults and on correct code with Oxlint 1.99.0. It stays draft until the Vue stack of #400 proves it.",
               "status": "draft"
             }
           ],
           "sources": [
             "https://nuxt.com/docs/4.x/guide/nitro/storage",
-            "https://nuxt.com/docs/4.x/guide/nitro/database"
+            "https://nuxt.com/docs/4.x/guide/nitro/database",
+            "https://nuxt.com/docs/4.x/directory-structure/server/assets",
+            "https://nuxt.com/docs/4.x/directory-structure/server/tasks"
           ],
           "status": "candidate"
         }
@@ -479,8 +484,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "Project code in server is imported with an import line.",
-          "rule": "Server code imports project code with an `import` line. This includes `server/utils/`, although Nitro would auto-import it. An import from another folder uses the alias `#server/`, as in `import { findOrder } from '#server/orders/repository'`. An import from the same folder uses a relative path, as in `./repository`. The framework functions, those of h3 and Nitro, stay auto-imported. **MUST**.",
-          "why": "an `import` line shows a reader and a lint rule which file depends on which. Without it, a call such as `findOrder(id)` does not say where the function lives, and a boundary rule such as `NUXTSRV-018` has no line to report. Tried on Nuxt 4.7.1: `#server/` and a relative path both work in a route.",
+          "rule": "Server code imports project code with an `import` line. This includes `server/utils/`, although Nitro would auto-import it. An import from another folder uses the alias `#server/`, as in `import { findOrder } from '#server/orders/repository'`, and one from the same folder uses a relative path, as in `./repository`. In a layer (a second Nuxt project that this one extends), `#server/` points to the `server/` folder of the main project, so a layer imports its own files by a relative path. The functions of h3 and Nitro stay auto-imported, and so does a function that an installed Nuxt module registers. **MUST**.",
+          "why": "an `import` line shows a reader and a lint rule which file depends on which. Without it, a call such as `findOrder(id)` does not say where the function lives, and a boundary rule such as `NUXTSRV-018` has no line to report. Tried on Nuxt 4.7.1: `#server/` and a relative path both work in a route. In a layer, an import of its own file through `#server/` failed the typecheck and the build, and a relative path worked. The Nuxt docs describe auto-import as the default (row C14 in `index.md`).",
           "tags": [
             "imports"
           ],
@@ -492,7 +497,7 @@
           "checks": [
             {
               "tool": "nuxt typecheck",
-              "coverage": "`nuxt typecheck`, with the recommended setting `nitro: { imports: { dirs: ['!**/server/utils/**'] } }` in `nuxt.config.ts`. It then reports a function of `server/utils/` that is used with no import (TS2304), and the framework functions stay auto-imported. The build still passes, so only the typecheck reports the fault. Without the setting nothing reports it. A function from another folder, such as `server/orders/`, is never auto-imported, so the typecheck reports a missing import there in any case. A name from `shared/` is not covered. Ran on Nuxt 4.7.1 on a route with no import, which was reported, and on a route with one, which passed.",
+              "coverage": "`nuxt typecheck`, with this pack's setting in `nuxt.config.ts`: `nitro: { imports: { dirsScanOptions: { fileFilter: (file: string) => file.includes('/node_modules/') || !file.includes('/server/utils/') } } }`. It then reports a function of the project's `server/utils/` that is used with no import (TS2304), and the functions of h3, of Nitro and of a module in `node_modules` stay auto-imported. The build still passes and the request answers 500, so only the typecheck reports the fault. Without the setting nothing reports it. Known limit: the setting also hides the `server/utils/` folder of a module in the project's own `modules/` folder and of a local layer. A function from another folder, such as `server/orders/`, is never auto-imported, so the typecheck reports a missing import there in any case. A name from `shared/` is not covered. Ran on Nuxt 4.7.1. Reported: a route and a page that use a function of `server/utils/` with no import. Passed, with a 200 from the built server: a route that imports it with `#server/`, and a route that uses the auto-imported function of a small test module in `node_modules`.",
               "status": "verified"
             },
             {
@@ -513,8 +518,8 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A function receives its dependencies as arguments.",
-          "rule": "A function receives what it depends on as arguments, such as a repository, the configuration or the current time (`TSDESIGN-007`). Nitro has no dependency injection container, which is an object that creates the dependencies and hands them out, so the calling code passes them in. **SHOULD**.",
-          "why": "a function that fetches its own dependencies can be tested only by replacing modules. For example, with `placeOrder(input, { orders, now })` a test passes a repository that keeps its data in memory and a fixed time.",
+          "rule": "A function that holds business rules receives what it depends on as arguments, such as a repository, the configuration or the current time (`TSDESIGN-007`). The code that calls it, such as a handler, passes them in: `placeOrder(input, { orders, now })`. **SHOULD**.",
+          "why": "a function that fetches its own dependencies can be tested only by replacing modules. With `placeOrder(input, { orders, now })`, a test passes a repository that keeps its data in memory and a fixed time.",
           "tags": [
             "imports"
           ],
@@ -531,8 +536,7 @@
             }
           ],
           "sources": [
-            "https://nuxt.com/docs/4.x/directory-structure/server",
-            "https://v2.nitro.build/guide/utils"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
           ],
           "status": "candidate"
         },
@@ -542,8 +546,8 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A value of one request is not kept at module level.",
-          "rule": "A value that belongs to one request, such as the signed-in user or a request id, travels in `event.context`, an object that each request has for itself, or as an argument. It is never in a variable at module level, which is a variable declared outside every function. `NUXTSRV-007` covers a cached handler that reads `event.context`. **MUST**.",
-          "why": "one server process serves many requests at once, and all of them share the variables at module level. For example, a file starts with `let currentUser`. Request A sets it and waits for the database, request B sets it to another user, and request A goes on with the user of request B.",
+          "rule": "Data of one request or one user, such as the signed-in user or a request id, travels in `event.context`, an object that each request has for itself, or as an argument. It is never in a variable at module level, which is a variable declared outside every function. A set of open WebSocket connections, a rate limiter or a cache keyed by user is not a breach. `NUXTSRV-007` covers a cached handler that reads `event.context`. **MUST**.",
+          "why": "one server process serves many requests at once, and all of them share the variables at module level. For example, a file starts with `let currentUser`. Request A sets it and waits for the database, request B sets it to another user, and request A goes on with the user of request B. The Nuxt docs warn of the same fault in the Vue app: a `ref` declared outside a component is shared across requests on the server.",
           "tags": [
             "imports"
           ],
@@ -555,12 +559,13 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for a `let`, a `Map` or an object at module level in `server/` that a request writes to.",
+              "coverage": "no deterministic check: a reviewer looks for a `let` or an object at module level in `server/` that one request writes its own data to and a later line reads back. A collection with a key for each user or connection is fine.",
               "status": "draft"
             }
           ],
           "sources": [
-            "https://nuxt.com/docs/4.x/directory-structure/server/middleware"
+            "https://nuxt.com/docs/4.x/directory-structure/server/middleware",
+            "https://nuxt.com/docs/4.x/getting-started/state-management"
           ],
           "status": "candidate"
         }
@@ -596,7 +601,7 @@
             },
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks for a name from `server/utils/` that code in `app/` uses with no `import` line. `nuxt typecheck` and the build accept it by default; with the setting in the check of `NUXTSRV-015` the typecheck reports it.",
+              "coverage": "no deterministic check: a reviewer looks for a name from `server/utils/` that code in `app/` uses with no `import` line. `nuxt typecheck` and the build accept it by default. With this pack's setting in the check of `NUXTSRV-015`, the typecheck reports it. Tried on Nuxt 4.7.1 on a page: the typecheck failed (TS2304), while the build still passed and the page answered 500.",
               "status": "draft"
             }
           ],
@@ -611,7 +616,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "Shared code imports no Vue, Nuxt or Nitro code.",
-          "rule": "Code in `shared/` imports no Vue, Nuxt or Nitro code: no package of Vue, Nuxt or Nitro, such as `vue`, `@vue/*`, `nuxt/app`, `h3` or `nitropack`, nothing from `#imports` or `#app`, and nothing from `app/` or `server/`. It also uses no auto-imported name of a framework, such as `useState`, without an import. **MUST NOT**.",
+          "rule": "Code in `shared/` imports no Vue, Nuxt or Nitro code, and type imports are included: no package of Vue, Nuxt or Nitro, such as `vue`, `@vue/*`, `nuxt/app`, `h3` or `nitropack`, nothing from `#imports` or `#app`, and nothing from `app/` or `server/`. It also uses no auto-imported name of a framework, such as `useState`, without an import. **MUST NOT**.",
           "why": "a file in `shared/` runs in the browser and in Nitro, so it can rely only on what both have. Nuxt stops part of this. Tried on Nuxt 4.7.1: imports of `vue`, of `h3` and of `~~/server/utils/thing` passed the typecheck and the build, and through the last one a page used server code. With `useState` and no import the build passed as well, and the page and the route answered 500.",
           "tags": [
             "shared-boundary"
@@ -681,8 +686,8 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Server middleware holds only work that every request needs.",
-          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging. It runs for every page and every API request, unknown addresses included, but not for the built files under `/_nuxt/`. Work that only some routes need is a function that the handlers of those routes call. Middleware holds no business logic. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. **SHOULD**.",
-          "why": "work for one route slows down all the others, and a path check in middleware misses a route that is added later at another address. Tried on Nuxt 4.7.1: `10.a.ts` ran before `2.b.ts`, because names are compared as text.",
+          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging, and no business logic. One exception is a CORS answer for the API, which lets pages of another origin call it. A file such as `users.get.ts` does not answer `OPTIONS`, the request that a browser sends first. Work that only some routes need is a function that the handlers of those routes call. A route that needs access control checks it in its handler, because some requests skip the middleware. A WebSocket route checks it in the `upgrade` hook of its handler, and a `redirect` or `proxy` route rule is not used for an address that needs the check. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. **SHOULD**.",
+          "why": "work for one route slows down all the others, and a path check in middleware misses a route that is added later at another address. The Nuxt docs say that middleware does not run for the request that opens a WebSocket, or for a request that a `redirect` or `proxy` route rule handles. Tried on Nuxt 4.7.1: it ran for pages, API routes and unknown addresses, and not for the built files under `/_nuxt/`. `10.a.ts` ran before `2.b.ts`, because names are compared as text.",
           "tags": [
             "middleware-plugins"
           ],
@@ -694,7 +699,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer asks of each new middleware whether every page and every API route needs it, and checks the numbers in the file names.",
+              "coverage": "no deterministic check: a reviewer asks of each new middleware whether every page and every API route needs it, whether a route that needs access control also checks it in its handler, and whether the numbers in the file names are zero-padded.",
               "status": "draft"
             }
           ],
@@ -722,7 +727,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer looks in `server/middleware/` for a `return` with a value other than `sendRedirect`, for a `sendRedirect` without `return`, and for an arrow function without braces, which returns its expression.",
+              "coverage": "no deterministic check: a reviewer looks in `server/middleware/` for a `return` with a value other than a response that the middleware means to send, for a `sendRedirect` without `return`, and for an arrow function without braces, which returns its expression.",
               "status": "draft"
             }
           ],
@@ -736,8 +741,8 @@
           "family": "nuxt-server",
           "scope": "nuxt",
           "keyword": "SHOULD",
-          "title": "A Nitro plugin registers hooks or opens a connection.",
-          "rule": "A file in `server/plugins/` is a Nitro plugin: it runs once when the server starts. It registers hooks, which are functions that Nitro calls at a set moment such as an error, or it opens a connection or mounts a storage driver (`NUXTSRV-014`). It holds no business logic. Nitro does not wait for an async plugin, so code that needs its result awaits a promise that it can reach, for example one that the connection module exports. **SHOULD**.",
+          "title": "A Nitro plugin registers hooks, opens a connection or starts a background service.",
+          "rule": "A file in `server/plugins/` is a Nitro plugin: it runs once when the server starts. It registers hooks (functions that Nitro calls at a set moment, such as an error), opens a connection, mounts a storage driver (`NUXTSRV-014`) or starts a background service, such as a queue worker. It holds no business logic. Nitro does not wait for an async plugin, so code that needs its result awaits a promise that it can reach, for example one that the connection module exports. **SHOULD**.",
           "why": "a request can arrive before the setup has ended. Tried on Nuxt 4.7.1: with a plugin that took three seconds, the built server answered a request before the plugin was done. When an async plugin failed, the error was only logged and the server went on answering. A repository that awaits the promise waits for the connection, or fails with the real error.",
           "tags": [
             "middleware-plugins"
@@ -750,7 +755,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer checks that each new plugin only registers hooks, opens a connection or mounts storage, and that code which needs an async result awaits it.",
+              "coverage": "no deterministic check: a reviewer checks that each new plugin only registers hooks, opens a connection, mounts storage or starts a background service, and that code which needs an async result awaits it.",
               "status": "draft"
             }
           ],
