@@ -2027,7 +2027,7 @@ test('a nestjs-kanon whose headings or From lines changed stops the NestJS plan 
 // ---- the database auditor (#563) ------------------------------------------------------------
 
 const KEY = { '.ai/kanon.yml': 'database: mysql\nsmall_tables:\n  - countries\n' };
-const DB_SKILLS = ['kanon-pr-audit', 'core-kanon', 'typescript-kanon', 'node-kanon', 'vue-kanon', 'nuxt-kanon', 'mysql-kanon'];
+const DB_SKILLS = ['kanon-pr-audit', 'core-kanon', 'typescript-kanon', 'node-kanon', 'nestjs-kanon', 'vue-kanon', 'nuxt-kanon', 'mysql-kanon'];
 // The real rule files of the engine skills hold no active rule, so the install gets a made-up one.
 const DB_RULES = "---\npaths:\n  - '**/*.sql'\n---\n\n# MySQL migrations\n\n- `MYSQL-901` **A made-up rule.** A sentence. **SHOULD**.\n";
 let dbInstall;
@@ -2318,8 +2318,16 @@ test('database: a change that leaves no Node or TypeScript package keeps the aud
   const dirty = ['an index.html beside a backend', 'the only TypeScript file renamed to .js', 'package.json deleted'];
   for (const [form, worktree] of [...Object.keys(LOST_PACKAGE).map((name) => [name, false]), ...dirty.map((name) => [name, true])]) {
     const { repo, migration, head } = lostPackage(form, { worktree });
-    const { plan, prompt, stdout } = databasePlan(repo, { head });
+    // A change that makes it a NestJS package hands the auditor to the NestJS run, which has more auditors then.
+    const nest = form.includes('@nestjs/core');
+    const { plan, prompt, stdout } = databasePlan(repo, { head, framework: nest ? 'nestjs' : 'node' });
     const name = `${form}, ${head[0]}`;
+    if (nest) {
+      assert.match(stdout, /^NestJS run: yes\n/, name);
+      assert.deepEqual([plan.database.state, plan.families['mysql-migrations']], ['planned', [migration]], name);
+      assert.equal(databasePlan(repo, { head }).plan.run, false, name);
+      continue;
+    }
     assert.match(stdout, /^Node run: yes\n/, name);
     assert.deepEqual([plan.database.state, plan.families], ['planned', { 'mysql-migrations': [migration] }], name);
     assert.ok(!plan.notes.some((note) => note.includes(migration)), `${name}: ${plan.notes.join('\n')}`);
@@ -2369,10 +2377,12 @@ test('database: the tree before the change is listed only when a database audito
   plan({ database: null });
   plan({ database: { ...ready, state: 'no active rule' } });
   plan({ database: ready, missing: ['node-kanon'] });
-  plan({ database: ready, forced: ['.'] });
   assert.equal(listed, 0);
   assert.equal(plan({ database: ready }).database.state, 'no run');
   assert.equal(listed, 1);
+  // The NestJS plan does not know of --node, so the tree before the change comes before the named package.
+  assert.equal(plan({ database: ready, forced: ['.'] }).database.state, 'planned');
+  assert.equal(listed, 2);
 });
 
 test('database: without the Node skills a change that leaves no Node or TypeScript package has no run', () => {
@@ -2494,6 +2504,123 @@ test('database: while every rule is a candidate, a plan with the key writes the 
   assert.equal(kept, without.stdout);
 });
 
+// ---- who has the database auditor: the Node run or the NestJS run (#289) --------------------
+
+test('database: one of the Node and the NestJS run has the auditor, for every kind of package at the head and before the change', () => {
+  const ready = { engine: 'mysql', smallTables: [], state: 'ready', families: ['mysql-migrations'], rules: new Map(), references: '/r', reads: (file) => /migrations\/|entity/.test(file), readsAnywhere: (file) => /migrations\//.test(file) };
+  const KINDS = { node: BACKEND, lib: { name: 'lib', exports: './a.ts' }, nestjs: NEST_APP, vue: APP, docs: { name: 'docs' } };
+  const names = Object.keys(KINDS);
+  const sets = Array.from({ length: 32 }, (_, mask) => names.filter((_name, i) => mask & (1 << i)));
+  const treeOf = (kinds, workspace) => ({
+    ...(workspace ? { 'package.json': { name: 'root', private: true, workspaces: ['*'] }, 'tools.ts': code } : {}),
+    ...Object.fromEntries(kinds.flatMap((kind) => [[`${kind}/package.json`, KINDS[kind]], ...(kind === 'lib' ? [['lib/a.ts', code]] : [])])),
+    'migrations/1.ts': code,
+  });
+  // The run that must have it. A workspace root with a .ts file is TypeScript, unless the NestJS run takes it.
+  const ownerOf = (kinds, workspace) => (kinds.includes('node') || kinds.includes('lib') || (workspace && !kinds.includes('nestjs')) ? 'node' : kinds.includes('nestjs') ? 'nestjs' : undefined);
+  for (const workspace of [false, true]) for (const head of sets) for (const before of sets) for (const forced of head.includes('docs') ? [[], ['docs']] : [[]]) {
+    const [now, old] = [treeOf(head, workspace), treeOf(before, workspace)];
+    const reader = (tree) => (file) => (typeof tree[file] === 'object' ? JSON.stringify(tree[file]) : tree[file] ?? '');
+    const plans = Object.fromEntries(['node', 'nestjs'].map((framework) => [framework, planAudit({
+      files: Object.keys(now), changed: ['migrations/1.ts'], read: reader(now), readBase: reader(old), listBase: () => Object.keys(old), scope: 's', framework, database: ready, forced: framework === 'node' ? forced : [],
+    })]));
+    const label = `head ${head} before ${before} workspace ${workspace} --node ${forced}`;
+    const known = ownerOf(head, workspace) ?? ownerOf(before, workspace);
+    const owner = known ?? (forced.length > 0 ? 'node' : undefined);
+    const planned = Object.keys(plans).filter((name) => plans[name].database.state === 'planned');
+    assert.deepEqual(planned, owner === undefined ? [] : [owner], label);
+    for (const [name, plan] of Object.entries(plans)) {
+      if (name === owner) assert.ok(plan.run && plan.families['mysql-migrations'].includes('migrations/1.ts'), label);
+      else assert.deepEqual([plan.database.state, 'mysql-migrations' in plan.families], [known === undefined ? 'no run' : 'another run', false], label);
+    }
+  }
+});
+
+// Runs findings.mjs with the arguments that a NestJS plan printed.
+const nestReport = (skills, repo, { stdout, out }, answers = '') => {
+  const file = (name) => path.join(out, name);
+  writeFileSync(file('kanon.yml'), KEY['.ai/kanon.yml']);
+  const words = shellArgs(stdout);
+  writeFileSync(file('auditor.jsonl'), `${JSON.stringify({ auditor: words[1].split(',') })}\n${answers}`);
+  const references = ['core-kanon', 'typescript-kanon', 'node-kanon', 'nestjs-kanon'].flatMap((skill) => ['--references', path.join(skills, skill, 'references')]);
+  const result = spawnSync('node', [
+    path.join(skills, 'kanon-pr-audit', 'scripts', 'findings.mjs'), '--framework', 'nestjs', ...references, ...words, '--kanon-yml', file('kanon.yml'),
+    '--base', repo.base, '--head', 'HEAD', '--repo', repo.dir, '--input', file('auditor.jsonl'), '--out-json', file('findings.json'), '--out-report', file('report.md'),
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return { ...JSON.parse(readFileSync(file('findings.json'), 'utf8')), report: readFileSync(file('report.md'), 'utf8') };
+};
+const NEST_FILES = { 'api/package.json': NEST_APP, 'api/src/main.ts': code };
+const NEST_CHANGE = { 'api/src/persistence/migrations/1.ts': code, 'api/src/notes/note.entity.ts': code };
+const DB_FAMILY = 'mysql-migrations';
+
+test('database: a repository with a NestJS package only has the auditor in the NestJS run, and the report has its finding', () => {
+  const skills = databaseSkills();
+  const repo = repoWith({ ...KEY, ...NEST_FILES, 'docs/package.json': { name: 'docs' } });
+  commit(repo.dir, { ...NEST_CHANGE, 'docs/b.sql': 'x\n', 'c.sql': 'x\n', 'd.txt': 'x\n' });
+  const nest = databasePlan(repo, { framework: 'nestjs' });
+  const files = ['api/src/notes/note.entity.ts', 'api/src/persistence/migrations/1.ts', 'c.sql', 'docs/b.sql'];
+  assert.deepEqual([nest.plan.database.state, nest.plan.database.files, nest.plan.families[DB_FAMILY]], ['planned', files, files]);
+  assert.match(nest.prompt, /those marked Node\.js and those marked NestJS count/);
+  assert.match(nest.prompt, /^No auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH, NESTPERS rules on these files, .*: `c\.sql`, `docs\/b\.sql`\.$/m);
+  assert.doesNotMatch(nest.stdout, /database auditor is in the/);
+  assert.match(noteOf(nest.plan, 'Not covered: no '), /: outside every package: `d\.txt`$/, 'a file that the database auditor reads is not named as unread');
+  const finding = { id: 'MYSQL-901', file: 'c.sql', line: 1, why: 'A made-up fault.', fix: 'A made-up fix.' };
+  const { run: header, findings, report } = nestReport(skills, repo, nest, `${JSON.stringify(finding)}\n`);
+  assert.deepEqual(findings.map(({ id, file }) => [id, file]), [['MYSQL-901', 'c.sql']]);
+  assert.ok(header.families_audited.includes(DB_FAMILY));
+  assert.doesNotMatch(report, /not installed|no active rule/);
+  const node = databasePlan(repo);
+  assert.match(node.stdout, /^Node run: none/);
+  assert.match(node.stdout, /^Database auditor \(mysql\): none, the other one of the Node and the NestJS run has it$/m);
+  assert.equal(node.prompt, null);
+});
+
+test('database: beside a Node package the NestJS plan says which of its files no database auditor reads, and its report claims no more', () => {
+  const skills = databaseSkills();
+  const repo = repoWith({ ...KEY, ...NEST_FILES, 'mail/package.json': BACKEND });
+  commit(repo.dir, NEST_CHANGE);
+  const node = databasePlan(repo);
+  assert.deepEqual(node.plan.database.files, ['api/src/persistence/migrations/1.ts']);
+  const nest = databasePlan(repo, { framework: 'nestjs' });
+  const where = 'he database auditor is in the Node run. Of the packages of this run it reads the migrations and the .sql files, and not the entities, repositories, queries and database settings';
+  assert.deepEqual([nest.plan.database.state, nest.prompt, DB_FAMILY in nest.plan.families], ['another run', null, false]);
+  assert.ok(nest.plan.notes.includes(`Not covered: t${where}: \`api/src/notes/note.entity.ts\``), nest.plan.notes.join('\n'));
+  const { run: header, report } = nestReport(skills, repo, nest);
+  assert.ok(!header.families_audited.includes(DB_FAMILY));
+  assert.ok(report.includes(`Not covered: t${where}`));
+  assert.doesNotMatch(report, /not installed|no active rule|no database rule was checked/);
+  const quiet = repoWith({ ...KEY, ...NEST_FILES, 'mail/package.json': BACKEND });
+  commit(quiet.dir, { 'api/src/main.ts': edited });
+  assert.ok(databasePlan(quiet, { framework: 'nestjs' }).plan.notes.includes(`T${where}`));
+});
+
+test('database: without an active rule or without the skill the NestJS report says so, and a run without the key says nothing', () => {
+  const repo = repoWith({ ...KEY, ...NEST_FILES });
+  commit(repo.dir, NEST_CHANGE);
+  const noRule = installCopy(DB_SKILLS, (dir) => writeFileSync(path.join(dir, 'mysql-kanon', 'references', `${DB_FAMILY}.md`), "---\npaths:\n  - '**/*.sql'\n---\n\n# MySQL migrations\n"));
+  const absent = installCopy(DB_SKILLS.filter((name) => name !== 'mysql-kanon'));
+  for (const [skills, state, said] of [[noRule, 'no active rule', /mysql-kanon holds no active rule yet: no database rule was checked/], [absent, 'not installed', /the rules of mysql-kanon are not installed: no database rule was checked/]]) {
+    const nest = databasePlan(repo, { framework: 'nestjs', skills });
+    assert.deepEqual([nest.plan.database.state, nest.prompt], [state, null]);
+    assert.match(nestReport(skills, repo, nest).report, said);
+  }
+  const plain = repoWith(NEST_FILES);
+  commit(plain.dir, NEST_CHANGE);
+  const none = databasePlan(plain, { framework: 'nestjs' });
+  assert.ok(!('database' in none.plan));
+  assert.doesNotMatch(none.stdout, /[Dd]atabase auditor/);
+});
+
+test('database: NPERS-012 and NREL-009 get their blocks in a NestJS run too', () => {
+  const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code, ...KEY });
+  commit(repo.dir, SHARED_CHANGE);
+  const { out, prompt } = databasePlan(repo, { framework: 'nestjs', skills: activeInstall('SQL-005', 'SQL-001') });
+  for (const [family, id] of [['node-persistence', 'NPERS-012'], ['node-reliability', 'NREL-009']]) assert.ok(promptOf(out, family).includes(`covers a part of ${id}:`), family);
+  assert.ok(prompt.includes(RELEASE));
+  assert.doesNotMatch(promptOf(out, 'nestjs-persistence'), /Database context/);
+});
+
 test('database: a Vue and a Nuxt plan ignore the key, also a value that is not allowed', () => {
   for (const [framework, pkg] of [['vue', APP], ['nuxt', NUXT_APP]]) {
     const change = { 'app/lib.ts': 'export const a = 2;\n', 'a.sql': 'x\n' };
@@ -2508,9 +2635,11 @@ test('database: a Vue and a Nuxt plan ignore the key, also a value that is not a
   }
 });
 
-test('database: a wrong value stops the Node plan', () => {
+test('database: a wrong value stops the Node and the NestJS plan', () => {
   const repo = repoWith({ ...API, '.ai/kanon.yml': 'database: oracle\n' });
-  const result = run(['--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--out', path.join(scratch, `out-${counter++}`)]);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /database must be one of mysql, postgresql/);
+  for (const framework of ['node', 'nestjs']) {
+    const result = run(['--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--framework', framework, '--out', path.join(scratch, `out-${counter++}`)]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /database must be one of mysql, postgresql/);
+  }
 });

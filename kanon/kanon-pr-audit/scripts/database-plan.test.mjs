@@ -66,7 +66,7 @@ const install = ({ skills = ['mysql-kanon', 'postgresql-kanon'], others = [], ed
   edit(dir);
   return path.join(dir, 'kanon-pr-audit', 'scripts', 'database-plan.mjs');
 };
-const NODE_SKILLS = ['core-kanon', 'typescript-kanon', 'node-kanon'];
+const NODE_SKILLS = ['core-kanon', 'typescript-kanon', 'node-kanon', 'nestjs-kanon'];
 const script = install({ others: NODE_SKILLS });
 
 const run = (cli, args) => spawnSync('node', [cli, ...args], { encoding: 'utf8' });
@@ -94,11 +94,13 @@ const MIGRATION = {
   symfony: 'migrations/Version20260101.php',
   php: 'db/migrations/001.php',
   node: 'src/persistence/migrations/001.ts',
+  nestjs: 'src/persistence/migrations/001.ts',
 };
 const PACKAGE = { 'package.json': '{"name":"api","scripts":{"start":"node src/main.ts"}}\n' };
 // A project that names MySQL and has one overlay entry.
 const overlayKey = (mode, id, effect) => ({ '.ai/kanon.yml': `${mode === null ? '' : `mode: ${mode}\n`}database: mysql\noverlay:\n  - id: ${id}\n    effect: '${effect}'\n${effect === 'change' ? "    rule: 'Another text.'\n" : ''}    evidence:\n      - docs/x.md:1\n` });
-const projectOf = (framework) => (framework === 'node' ? PACKAGE : {});
+const NEST_PACKAGE = { 'package.json': '{"name":"api","dependencies":{"@nestjs/core":"12"}}\n' };
+const projectOf = (framework) => ({ node: PACKAGE, nestjs: NEST_PACKAGE }[framework] ?? {});
 
 // ---- one prompt per engine -----------------------------------------------------------------
 
@@ -135,18 +137,18 @@ test('the prompt has its parts in the order of the other auditors', () => {
 });
 
 test('the context names the packs whose overlap counts', () => {
-  const words = { laravel: 'those marked Laravel or "all PHP" count', symfony: 'those marked Symfony or "all PHP" count', php: 'only those marked "all PHP" count', node: 'those marked Node.js count' };
+  const words = { laravel: 'those marked Laravel or "all PHP" count', symfony: 'those marked Symfony or "all PHP" count', php: 'only those marked "all PHP" count', node: 'those marked Node.js count', nestjs: 'those marked Node.js and those marked NestJS count' };
   for (const framework of DATABASE_FRAMEWORKS) {
     const repo = repoWith({ ...projectOf(framework), ...key('mysql') }, { [MIGRATION[framework]]: 'x\n' });
     assert.ok(plannedOf(repo, { framework }).prompt.includes(words[framework]), framework);
   }
 });
 
-test('a PHP prompt says that some SQL and config files have no other auditor, and a Node prompt does not', () => {
+test('a PHP prompt says that some SQL and config files have no other auditor, and a Node or NestJS prompt does not', () => {
   const line = '\nSome `.sql`, `.cnf` and `.conf` files reach no auditor of those rules, so leave nothing out in a file of these kinds.\n';
   for (const framework of DATABASE_FRAMEWORKS) {
     const repo = repoWith({ ...projectOf(framework), ...key('mysql') }, { 'sql/report.sql': 'x\n' });
-    assert.equal(plannedOf(repo, { framework }).prompt.includes(line), framework !== 'node', framework);
+    assert.equal(plannedOf(repo, { framework }).prompt.includes(line), !['node', 'nestjs'].includes(framework), framework);
   }
 });
 
@@ -366,6 +368,8 @@ test('routes: what each framework sends to the auditor, and what it leaves alone
     php: ['src/Order.php', 'config/app.php'],
     node: ['src/modules/orders/place-order/place-order.handler.ts', 'package.json', 'src/main.ts'],
   };
+  yes.nestjs = [...yes.node, 'src/modules/orders/persistence/order.entity.ts', 'src/notes/entities/note.entity.ts'];
+  no.nestjs = no.node;
   for (const framework of DATABASE_FRAMEWORKS) {
     for (const file of [...all, ...yes[framework]]) assert.ok(reads(framework, file), `${framework} ${file}`);
     for (const file of [...no[framework], '.env.testing']) assert.ok(!reads(framework, file), `${framework} ${file}`);
@@ -500,15 +504,17 @@ test('--framework node: a change that leaves no Node or TypeScript package keeps
   assert.match(noPrompt(repoWith(base, { 'index.html': 'x\n' }), { framework: 'node' }).stdout, /^Database auditor \(mysql\): none, this plan has no run$/m);
 });
 
-test('every Node.js rule prefix of the overlap table is one whose auditor the plan looks up', () => {
+test('every Node.js and NestJS rule prefix of the overlap table is one whose auditor the plan looks up', () => {
   // A file that no auditor gets comes back under every prefix that the plan knows.
-  const [known] = [...filesWithoutNodeRules({ database: { files: ['a.sql'] }, families: {} }).keys()];
+  const nothing = { database: { files: ['a.sql'] }, families: {} };
+  const [known] = [...filesWithoutNodeRules(nothing).keys()];
+  const [inNest] = [...filesWithoutNodeRules(nothing, 'nestjs').keys()];
   for (const { skill } of Object.values(DATABASES)) {
     const table = readFileSync(path.join(kanon, skill, 'SKILL.md'), 'utf8').split('\n## Overlap with existing rules\n')[1].split('\n## ')[0];
     const named = new Set([...table.matchAll(/\b(N[A-Z]+)-\d+/g)].map((m) => m[1]));
-    named.delete('NESTPERS'); // the audits check no NestJS rule
     assert.ok(named.size > 0, skill);
-    assert.deepEqual([...named].filter((prefix) => !known.split(', ').includes(prefix)), [], skill);
+    assert.deepEqual([...named].filter((prefix) => !inNest.split(', ').includes(prefix)), [], skill);
+    assert.deepEqual([...named].filter((prefix) => !known.split(', ').includes(prefix)), ['NESTPERS'], `${skill}: a Node run checks no NestJS rule`);
   }
   // Each prefix belongs to the auditor whose rule file holds its rules.
   for (const prefix of known.split(', ')) {
@@ -517,6 +523,8 @@ test('every Node.js rule prefix of the overlap table is one whose auditor the pl
     const [rest] = [...filesWithoutNodeRules({ database: { files: ['a.sql'] }, families: { [family]: ['a.sql'] } }).keys()];
     assert.deepEqual(rest.split(', '), known.split(', ').filter((other) => other !== prefix), prefix);
   }
+  const [rest] = [...filesWithoutNodeRules({ ...nothing, families: { 'nestjs-persistence': ['a.sql'] } }, 'nestjs').keys()];
+  assert.equal(rest, known);
 });
 
 // ---- a trial of the database families --------------------------------------------------------
@@ -682,7 +690,7 @@ test('trial: what it cannot plan exits 2 and names the problem', () => {
 });
 
 test('trial: the printed arguments give a report with the trial finding, on PHP and on Node', () => {
-  const references = { laravel: ['core-kanon', 'php-kanon', 'laravel-kanon'], node: NODE_SKILLS };
+  const references = { laravel: ['core-kanon', 'php-kanon', 'laravel-kanon'], node: NODE_SKILLS, nestjs: NODE_SKILLS };
   for (const [framework, skills] of Object.entries(references)) {
     const repo = repoWith({ ...projectOf(framework), ...key('mysql') }, { [MIGRATION[framework]]: 'x\n' });
     const { stdout } = triedOf(repo, trialFolder(...TRIAL_FAMILIES.mysql), { framework });

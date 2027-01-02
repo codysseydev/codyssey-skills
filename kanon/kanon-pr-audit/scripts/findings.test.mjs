@@ -2791,8 +2791,8 @@ const frameworkRefs = {
   nuxt: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/vue-kanon/references'), path.join(repoRoot, 'kanon/nuxt-kanon/references')],
 };
 
-test('database: laravel, symfony, php and node each accept the engine family', (t) => {
-  assert.deepEqual(DATABASE_FRAMEWORKS, ['laravel', 'symfony', 'php', 'node']);
+test('database: laravel, symfony, php, node and nestjs each accept the engine family', (t) => {
+  assert.deepEqual(DATABASE_FRAMEWORKS, ['laravel', 'symfony', 'php', 'node', 'nestjs']);
   for (const framework of DATABASE_FRAMEWORKS) {
     const result = dbAudit(t, { yml: 'database: postgresql\n', framework, families: 'postgresql-migrations', refs: [...frameworkRefs[framework], pgRefs], input: dbInput });
     assert.equal(result.code, 0, `${framework}: ${result.errors}`);
@@ -2801,8 +2801,8 @@ test('database: laravel, symfony, php and node each accept the engine family', (
   }
 });
 
-test('database: nextjs, nestjs, vue and nuxt parse the key and otherwise ignore it', (t) => {
-  for (const framework of ['nextjs', 'nestjs', 'vue', 'nuxt']) {
+test('database: nextjs, vue and nuxt parse the key and otherwise ignore it', (t) => {
+  for (const framework of ['nextjs', 'vue', 'nuxt']) {
     const refs = [...frameworkRefs[framework], mysqlRefs];
     const without = dbAudit(t, { yml: 'mode: canon-first\n', framework, refs, input: dbInput });
     const withKey = dbAudit(t, { yml: 'mode: canon-first\ndatabase: mysql\nsmall_tables:\n  - plans\n', framework, refs, input: dbInput });

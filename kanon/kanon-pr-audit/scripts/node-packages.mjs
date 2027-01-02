@@ -32,7 +32,7 @@ import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
 import { changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, startOf } from './changes.mjs';
-import { databaseResult, describe as describeDatabase, exceptionText, idleNote, loadDatabase, nodeContext, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
+import { databaseResult, describe as describeDatabase, exceptionText, idleNote, isBackend, loadDatabase, nodeContext, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
 export { globToRegExp };
@@ -183,8 +183,7 @@ export const NODE_FAMILIES = FRAMEWORK_FAMILIES.node.filter((family) => !SHARED_
 export const NESTJS_FAMILIES = FRAMEWORK_FAMILIES.nestjs.filter((family) => !FRAMEWORK_FAMILIES.node.includes(family));
 // The families that a backend gets on top of the shared ones, by its kind, which is also the name of its run.
 const BACKEND_FAMILIES = { node: NODE_FAMILIES, nestjs: [...NODE_FAMILIES, ...NESTJS_FAMILIES] };
-// For a run or the kind of a package. "Not node" says nothing about Vue: NestJS is a backend too, so ask one of these.
-const isBackend = (name) => name === 'node' || name === 'nestjs';
+// For a run or the kind of a package, like isBackend. "Not node" says nothing about Vue: NestJS is a backend too.
 const isApp = (name) => name === 'vue' || name === 'nuxt';
 
 const CODE = '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
@@ -365,7 +364,7 @@ function rootRun(found, { packages, manifests, owned, phpRoot }, named) {
 // NestJS package in every plan. A root of another run keeps its kind: the Node run also audits the TypeScript of a root that
 // the Vue run takes, and the Vue plan names the files of a root without TypeScript. Only the Vue plan must not name a root that
 // the Nuxt run takes.
-function takeRoots(tree, fw, named = new Set()) {
+function takeRoots(tree, fw, named = new Map()) {
   const { packages } = tree;
   const backends = [...packages.values()].filter((p) => p.kind === 'node').map((p) => p.dir).sort();
   for (const found of packages.values()) {
@@ -384,7 +383,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const fw = framework;
   const tree = packagesOf(files, read);
   const { unreadable, dirs, packages, phpRoot } = tree;
-  const named = new Set();
+  const named = new Map(); // folder -> whether only --node makes it a package of the Node run
   for (const given of forced) {
     const dir = path.posix.normalize(given).replace(/\/$/, '');
     const found = packages.get(dir);
@@ -392,8 +391,8 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (found === undefined) throw new InputError(`--node ${given}: ${dir} has no package.json that makes it a package`);
     if (NOT_AUDITED[found.kind]) throw new InputError(`--node ${given}: ${dir} is a ${FRAMEWORK_NAMES[found.kind]} package`);
     if (rootRun(found, tree, named) === 'nestjs') throw new InputError(`--node ${given}: ${dir} is the root of a workspace with a NestJS package, and the NestJS run takes it`);
+    named.set(dir, found.kind === 'other');
     Object.assign(found, { kind: 'node', why: 'named with --node' });
-    named.add(dir);
   }
   takeRoots(tree, fw, named);
 
@@ -434,16 +433,23 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const newlyMarked = [];
   const ignoredMarks = [];
   const output = new Map();
-  // The database auditor belongs to the Node run. The change decides what its packages are at the head, so it could end that
-  // run and leave its own migration unread: for this auditor a package of the tree where the diff starts counts too.
   const hasNodePackage = [...packages.values()].some(isNodeRun);
-  const lostNodePackage = () => {
-    if (database.state !== 'ready') return false;
+  const inThisRun = (p) => (fw === 'node' ? isNodeRun(p) : p.kind === fw);
+  // One run has the database auditor: the Node run, else the NestJS run. The change decides what its packages are at the head,
+  // so it could end that run and leave its own migration unread: without a package of either run there, the tree where the diff
+  // starts decides. A package that only --node makes a Node backend comes last, because the NestJS plan cannot know of it.
+  const runOf = (list) => (list.some(isNodeRun) ? 'node' : list.some((p) => p.kind === 'nestjs') ? 'nestjs' : undefined);
+  const runBefore = () => {
+    if (database.state !== 'ready') return undefined;
     const before = packagesOf(listBase(), readBase);
     takeRoots(before, 'node');
-    return [...before.packages.values()].some(isNodeRun);
+    return runOf([...before.packages.values()]);
   };
-  const hasDatabaseRun = fw === 'node' && database !== null && missing.length === 0 && (hasNodePackage || lostNodePackage());
+  const databaseRun = database === null || missing.length > 0 ? undefined
+    : runOf([...packages.values()].filter((p) => !named.get(p.dir))) ?? runBefore() ?? (hasNodePackage ? 'node' : undefined);
+  const hasDatabaseRun = databaseRun === fw;
+  const databaseElsewhere = databaseRun !== undefined && !hasDatabaseRun;
+  const leftToOther = []; // files of this run that the database routes name, when the other run has the auditor
   const databaseFiles = [];
   const databaseReads = (file) => hasDatabaseRun && database.reads(file);
   const markOf = (file) => (globToRegExp(CODE).test(file) ? markedSince(file, read, readBase) : null);
@@ -470,13 +476,13 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     // The whole path, since a package.json can also sit in the migrations folder itself.
     const readAnywhere = hasDatabaseRun && database.readsAnywhere(file);
     if (dir === null) {
-      if (fw !== 'node') outsideCode.push(file);
-      else if (readAnywhere || (databaseReads(file) && !OUTPUT_FOLDERS.test(file))) giveToDatabase(file);
+      if (readAnywhere || (databaseReads(file) && !OUTPUT_FOLDERS.test(file))) giveToDatabase(file);
+      else if (fw !== 'node') outsideCode.push(file);
       else outside.push(file);
       continue;
     }
     const found = packages.get(dir);
-    if (!relevant(found)) {
+    if (!relevant(found) && !readAnywhere) {
       if (fw !== 'node' && !readElsewhere(found)) {
         if (!unread.has(dir)) unread.set(dir, { kind: found.kind, files: [] });
         unread.get(dir).files.push(file);
@@ -486,10 +492,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const inPackage = within(dir, file);
     const inOutput = OUTPUT_FOLDERS.test(inPackage);
     // Before the skip below: a package.json that the change adds above `build/migrations/` makes `build/` an output folder.
-    if (readAnywhere && (inOutput || !isNodeRun(found))) {
+    if (readAnywhere && (inOutput || !inThisRun(found))) {
       giveToDatabase(file);
       // `touched` holds what the notes call not audited or left to the Next.js run, and this file is in the scope of that run too.
-      if (besideNext && dir === '.' && !inOutput) touch(dir, file);
+      if (fw === 'node' && besideNext && dir === '.' && !inOutput) touch(dir, file);
       continue;
     }
     if (inOutput) {
@@ -513,10 +519,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const hits = matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(inPackage)));
     for (const [family] of hits) families[family].push(file);
     let reached = hits.length > 0;
-    if (readAnywhere || (isNodeRun(found) && databaseReads(inPackage))) {
+    if (readAnywhere || (inThisRun(found) && databaseReads(inPackage))) {
       databaseFiles.push(file);
       reached = true;
-    }
+    } else if (databaseElsewhere && database.reads(inPackage) && !database.readsAnywhere(file)) leftToOther.push(file);
     if (isBackend(fw) && globToRegExp(VUE_FILES).test(file)) vueInLibraries.push(file);
     if (found.kind === fw && isApp(fw) && !found.root) {
       const readByRun = reached;
@@ -548,13 +554,13 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const idle = isBackend(fw)
     ? (audited.some((p) => p.kind === fw) ? BACKEND_FAMILIES[fw].filter((family) => families[family].length === 0) : [])
     : (audited.length > 0 ? pack.filter((f) => f.hasRules && families[f.family].length === 0).map((f) => f.family) : []);
-  const isDatabaseRun = hasDatabaseRun && (hasNodePackage || databaseFiles.length > 0);
+  const isDatabaseRun = hasDatabaseRun && ((fw === 'node' ? hasNodePackage : audited.length > 0) || databaseFiles.length > 0);
   if (isDatabaseRun && databaseFiles.length === 0) idle.push(...database.families);
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = fw === 'node'
     ? Object.keys(families).length > 0
       || (!['nextjs', 'next-and-nest'].includes(packages.get('.')?.kind) && hasNodePackage)
-    : audited.length > 0;
+    : audited.length > 0 || isDatabaseRun;
 
   const list = (items) => (items.length === 0 ? 'none' : items.join(', '));
   const count = (n) => `${n} changed file${n === 1 ? '' : 's'}`;
@@ -606,6 +612,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const planned = Object.entries(trialFiles).map(([family, files]) => `${family} (${count(files.length)})`);
     notes.push(`Trial of candidate rules, planned for: ${list(planned)}${idleTrial.length > 0 ? `; no file routed for: ${idleTrial.join(', ')}` : ''}. The verdict does not count it`);
   }
+  if (databaseElsewhere && database.state === 'ready' && audited.length > 0) {
+    const where = `the database auditor is in the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it reads the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
+    notes.push(leftToOther.length > 0 ? `Not covered: ${where}: ${capNames(leftToOther, nameSpan)}` : `${where[0].toUpperCase()}${where.slice(1)}`);
+  }
   // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. In a repository with neither, the notes of the Node
   // plan name them, in its own report or in that of a Next.js app at the root. Where a NestJS package is there and neither
@@ -634,7 +644,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const gapOn = fw !== 'node' || hasKind('vue', 'vue2', 'nuxt', 'nuxt3');
   const gap = (note) => (gapOn && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
   // "Not audited: none" next to a list of files that no run reads would say the opposite.
-  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(namesUnread && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, isDatabaseRun) }) };
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(namesUnread && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, isDatabaseRun, databaseElsewhere) }) };
 }
 
 const GAP_NOTE = /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules|File names that are not UTF-8)/;
@@ -851,7 +861,7 @@ function run(argv) {
   if (head === null) refuseFilters(repo);
   const { listed, untracked, changed, submodules, notText, isLink, read, readBase } = changesOf(repo, base, head);
   // After changesOf, whose message says how to fetch the contents that a partial clone lacks.
-  const database = fw === 'node' ? loadDatabase({ framework: fw, repo, base, kanonYml: args['kanon-yml'] }) : null;
+  const database = isBackend(fw) ? loadDatabase({ framework: fw, repo, base, kanonYml: args['kanon-yml'] }) : null;
   const plan = planAudit({
     files: (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file)), changed, read, readBase, forced: args.node,
     listBase: () => treeFiles(repo, startOf(repo, base, head)),
@@ -877,7 +887,7 @@ function run(argv) {
     writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
   };
   for (const [family, files] of Object.entries(plan.families)) if (!databaseFamilies.includes(family)) writePrompt(prompts, family, files);
-  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan), files: plan.database.files, repo, base, head, untracked, binary, prBody });
+  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan, fw), files: plan.database.files, repo, base, head, untracked, binary, prBody });
   rmSync(trialPrompts, { recursive: true, force: true }); // also those of an earlier plan with a trial
   const onTrial = Object.keys(plan.trial ?? {});
   if (onTrial.length > 0) mkdirSync(trialPrompts);
@@ -892,12 +902,10 @@ function run(argv) {
     ...families.filter((family) => !databaseFamilies.includes(family)).map((family) => `${family}: ${plan.families[family].length} file(s), ${path.join(prompts, `${family}.md`)}`),
   ];
   if (database !== null) lines.push(describeDatabase(plan.database, out));
-  if (plan.run && fw !== 'node') {
-    // The line to copy comes first in a NestJS, Vue or Nuxt run: a long listing below it cannot cut it off.
-    lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  } else if (plan.run) {
+  if (plan.run) {
     const references = database === null ? [] : referencesArgument(plan.database);
-    lines.push('Arguments for findings.mjs:', [`--families ${families.join(',') || 'none'}`, ...references, noteArgs(plan.notes)].join(' '));
+    // The line to copy comes first in a NestJS, Vue or Nuxt run: a long listing below it cannot cut it off.
+    lines.splice(fw === 'node' ? lines.length : 1, 0, 'Arguments for findings.mjs:', [`--families ${families.join(',') || 'none'}`, ...references, noteArgs(plan.notes)].join(' '));
   }
   else {
     const kept = handedOn(plan, fw);

@@ -99,7 +99,7 @@ export const DATABASES = {
   mysql: { families: ['mysql-migrations'], shared: ['sql-migrations'], skill: 'mysql-kanon' },
   postgresql: { families: ['postgresql-migrations'], shared: ['sql-migrations'], skill: 'postgresql-kanon' },
 };
-export const DATABASE_FRAMEWORKS = ['laravel', 'symfony', 'php', 'node'];
+export const DATABASE_FRAMEWORKS = ['laravel', 'symfony', 'php', 'node', 'nestjs'];
 const DATABASE_FAMILY_NAMES = new Set(Object.values(DATABASES).flatMap((d) => d.families));
 // The names of `small_tables` go into an auditor's prompt, so nothing but a table name, with or without its schema, passes.
 const TABLE_NAME = /^[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)?$/;
