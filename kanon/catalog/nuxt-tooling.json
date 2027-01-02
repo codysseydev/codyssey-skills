@@ -334,8 +334,8 @@
               "status": "verified"
             },
             {
-              "tool": "Oxlint",
-              "coverage": "Oxlint `vitest/consistent-test-filename` with the `pattern` `(^|/)(test/(unit|nuxt|e2e)/.+\\.spec|test/architectureRules\\.test)\\.ts$` (Oxlint 1.100.0), in an `overrides` block for `**/*.{test,spec}.ts`, with `vitest` in `plugins`. It reported `test/unit/x.test.ts`, `test/x.spec.ts` and `app/components/__tests__/X.spec.ts`, and it accepted the guard test and the specs in `test/unit/`, `test/nuxt/` and `test/e2e/`. The pattern in VTEST-006 is for a plain Vue app and does not apply here. Oxlint compares the pattern with the full path, so it accepts a spec in any folder when the repository itself is in a folder named `test/unit`. It does not check that the name matches the code, or which of the three folders is right. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "tool": "review",
+              "coverage": "a reviewer reads the folder and the ending of each test file. A project can let Oxlint do a part of that: `vitest/consistent-test-filename` with the `pattern` `(^|/)(test/(unit|nuxt|e2e)/.+\\.spec|test/architectureRules\\.test)\\.ts$` (Oxlint 1.100.0), in an `overrides` block for `**/*.{test,spec}.ts`, with `vitest` in `plugins`. It reported `test/unit/x.test.ts`, `test/x.spec.ts` and `app/components/__tests__/X.spec.ts`, and it accepted the guard test and the specs in `test/unit/`, `test/nuxt/` and `test/e2e/`. The pattern in VTEST-006 is for a plain Vue app and does not apply here. Oxlint compares the pattern with the full path, so it accepts a spec in any folder when the repository itself is in a folder named `test/unit`. It does not check that the name matches the code, or which of the three folders is right. The pattern ran on planted faults and on correct code; it stays draft until the Vue stack of #400 proves it.",
               "status": "draft"
             }
           ],
