@@ -1002,8 +1002,9 @@ test('vue run: a change with no .vue file, and one with only .js and .tsx files,
   const repo = repoWith({ 'package.json': APP, 'src/a.js': 'export const a = 1;\n', 'src/B.tsx': code, 'src/c.css': 'a{}\n' });
   commit(repo.dir, { 'src/a.js': 'export const a = 2;\n', 'src/B.tsx': 'export const a = 3;\n', 'src/c.css': 'a{b:c}\n' });
   const { plan } = vuePlan(repo, 'vue');
-  assert.match(noteOf(plan, 'Not covered: the Vue rules'), /^Not covered: the Vue rules of 10 of 10 families, which hold no active rule yet\.$/);
-  // A .css file is read by no shared family, but the paths: of vue-ui name it, so it is not "unreviewed".
+  // A .css file is read by no shared family and by no active family, so the note names it.
+  assert.match(noteOf(plan, 'Not covered: the Vue rules'), /^Not covered: the Vue rules of 10 of 10 families, which hold no active rule yet\. No active rule covers 1 changed file: `src\/c\.css`\.$/);
+  // The paths: of vue-ui name a .css file, so it is not "unreviewed".
   assert.deepEqual(plan.unreviewed, []);
   assert.deepEqual(plan.not_covered['vue-ui'], ['src/c.css']);
   assert.deepEqual(plan.not_covered['vue-security'] ?? [], plan.not_covered['vue-security'] ?? []);
@@ -1472,7 +1473,8 @@ const KINDS = {
   nuxt: NUXT_APP, nuxt3: { dependencies: { nuxt: '^3.15' } }, lib: { exports: './i', peerDependencies: { vue: '^3' } }, ws: { name: 'w', private: true, workspaces: ['pa'] }, ts: { name: 't', exports: './i' }, bad: '{bad',
 };
 // (a workspace root with no TypeScript file is `rootws` below)
-const GEN_FILES = ['src/A.vue', 'src/a.ts', 'Dockerfile', 'tools/tsconfig.json', 'src/S.php'];
+// '.nuxtrc' and 'app/assets/main.css' are matched by families that hold candidate rules only (nuxt-tooling, and vue-ui, which reads every .css file, in the Vue pack and the Nuxt pack). A note names ten files at most, so the list stays short.
+const GEN_FILES = ['src/A.vue', 'src/a.ts', 'Dockerfile', 'tools/tsconfig.json', 'src/S.php', '.nuxtrc', 'app/assets/main.css'];
 const NEEDS = { node: ['typescript-kanon', 'node-kanon'], vue: ['typescript-kanon', 'vue-kanon'], nuxt: ['typescript-kanon', 'vue-kanon', 'nuxt-kanon'] };
 const ESCAPE = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1541,6 +1543,19 @@ test('over planAudit: every changed file is read or named, nothing is named that
         if (listed.some((f) => !all.includes(f)) || listed.length + Number(outsideNames[2] ?? 0) !== all.length) fail(`outside list ${listed.length}+${outsideNames[2] ?? 0} is not ${all.length}`);
       }
     }
+    // 2b. "No active rule covers N changed files": its names are files that no run reads, none is named as unreviewed or left to the PHP run, and the list and the rest add up to N.
+    for (const note of notes.filter((n) => /^Not covered: the (?:Vue|Nuxt) rules of/.test(n) && /No active rule covers/.test(n))) {
+      const [, total, names] = /No active rule covers (\d+) changed files?: (.*?)\.(?: |$)/.exec(note);
+      const more = /, and (\d+) more$/.exec(names);
+      const listed = (more === null ? names : names.slice(0, more.index)).split(', ').map((n) => n.slice(1, -1));
+      if (listed.length + Number(more?.[1] ?? 0) !== Number(total)) fail(`"No active rule covers" lists ${listed.length}+${more?.[1] ?? 0} of ${total}`);
+      for (const file of listed) {
+        if (read.has(file)) fail(`${file} is read by a run and named as covered by no active rule`);
+        if (phpLeft(file)) fail(`${file} is left to the PHP run and named as covered by no active rule`);
+        if (notes.some((n) => /^(?:Unreviewed|Not read by)/.test(n) && n.includes(`\`${file}\``))) fail(`${file} is named twice`);
+        if (listed.indexOf(file) !== listed.lastIndexOf(file) || /\.vue$/.test(file)) fail(`${file} is named twice in one note`);
+      }
+    }
     // 3a. a Vue or Nuxt note claims nothing about the other runs.
     if (notes.some((n) => /\bno run\b/.test(n))) fail('a note claims that no run reads a file');
     // 3. no PHP file and no root composer.json is named as unread.
@@ -1548,6 +1563,80 @@ test('over planAudit: every changed file is read or named, nothing is named that
     for (const n of notes) mentioned.add(n.split(':')[0] + ':' + n.split(':')[1]);
   }
   assert.deepEqual(failures.slice(0, 5), [], `${failures.length} wrong or missing names`);
+});
+
+// Files that only a family without an active rule matches are named in the "Not covered: the ... rules" note (fan-out.md, Invariant).
+const planned = (framework, files, { trial = [], activate = [], dir = '.' } = {}) => {
+  const kind = framework === 'nuxt' ? NUXT_APP : APP;
+  const at = (file) => (dir === '.' ? file : `${dir}/${file}`);
+  const tree = { [at('package.json')]: JSON.stringify(kind) };
+  const changed = [at('package.json')];
+  for (const file of files) {
+    const name = file === 'composer.json' || file.endsWith('.php') ? file : at(file);
+    tree[name] = 'x';
+    changed.push(name);
+  }
+  const packed = packFamilies(framework).map((f) => (activate.includes(f.family) ? { ...f, hasRules: true } : f));
+  const plan = planAudit({ files: Object.keys(tree), changed: [...new Set(changed)], read: (file) => tree[file] ?? '', readBase: () => '', scope: 's', framework, pack: packed, trial });
+  return { plan, note: plan.notes.find((n) => /^Not covered: the (?:Vue|Nuxt) rules of/.test(n)), at };
+};
+
+test('a file that only candidate rules match is named, below the root and at the root, in the Nuxt plan and the Vue plan', () => {
+  for (const dir of ['.', 'apps/web']) {
+    const at = (file) => (dir === '.' ? file : `${dir}/${file}`);
+    const nuxt = planned('nuxt', ['Dockerfile', '.nuxtrc', 'app/assets/main.css', 'app/pages/index.vue'], { dir });
+    assert.match(nuxt.note, new RegExp(`No active rule covers 3 changed files: \`${ESCAPE(at('.nuxtrc'))}\`, \`${ESCAPE(at('Dockerfile'))}\`, \`${ESCAPE(at('app/assets/main.css'))}\`\\.$`), nuxt.note);
+    assert.equal(nuxt.note.split(`\`${at('app/pages/index.vue')}\``).length - 1, 1, 'a .vue file is named once');
+    assert.ok(!nuxt.plan.unreviewed.includes(at('Dockerfile')));
+    const vue = planned('vue', ['src/styles/app.css', 'index.html', 'src/App.vue'], { dir });
+    assert.match(vue.note, new RegExp(`No active rule covers 2 changed files: \`${ESCAPE(at('index.html'))}\`, \`${ESCAPE(at('src/styles/app.css'))}\`\\.$`), vue.note);
+    assert.equal(vue.note.split(`\`${at('src/App.vue')}\``).length - 1, 1, 'a .vue file is named once');
+  }
+});
+
+test('the sentence for one file is singular, and it is the same with a trial of the candidate rules', () => {
+  const one = planned('nuxt', ['.nuxtrc']);
+  assert.match(one.note, /No active rule covers 1 changed file: `\.nuxtrc`\.$/);
+  const trial = planned('nuxt', ['.nuxtrc', 'Dockerfile'], { trial: ['nuxt-tooling'] });
+  assert.match(trial.note, /No active rule covers 2 changed files: `\.nuxtrc`, `Dockerfile`\.$/);
+  assert.ok(trial.plan.notes.some((n) => /^Trial of candidate rules, planned for: nuxt-tooling \(3 changed files\)/.test(n)));
+});
+
+test('more than ten such files: ten names, "and N more", and the exact total', () => {
+  const css = Array.from({ length: 13 }, (_, i) => `app/assets/s${String(i).padStart(2, '0')}.css`);
+  for (const dir of ['.', 'pa']) {
+    const { note } = planned('nuxt', css, { dir });
+    const at = (file) => (dir === '.' ? file : `${dir}/${file}`);
+    assert.ok(note.endsWith(`No active rule covers 13 changed files: ${css.slice(0, 10).map((f) => `\`${at(f)}\``).join(', ')}, and 3 more.`), note);
+    assert.ok(!note.includes(at(css[10])));
+  }
+});
+
+test('a file that an active family reads, or that is unreviewed, or that is left to the PHP run, is not named there', () => {
+  // package.json, .nvmrc, knip.json and tsconfig.json are read by the TypeScript tooling family, which is active.
+  const read = planned('nuxt', ['.nuxtrc', '.nvmrc', 'knip.json', 'tsconfig.json', 'notes.txt'], { dir: 'pa' });
+  assert.match(read.note, /No active rule covers 1 changed file: `pa\/\.nuxtrc`\.$/);
+  assert.deepEqual(read.plan.unreviewed, ['pa/notes.txt']);
+  assert.ok(!read.note.includes('pa/notes.txt'));
+  for (const file of ['pa/package.json', 'pa/.nvmrc', 'pa/knip.json', 'pa/tsconfig.json']) assert.ok(!read.note.includes(`\`${file}\``), file);
+  // once nuxt-tooling is active, it reads .nuxtrc and Dockerfile: nothing is left to name
+  FRAMEWORK_FAMILIES.nuxt.push('nuxt-tooling');
+  let active;
+  try {
+    active = planned('nuxt', ['.nuxtrc', 'Dockerfile'], { activate: ['nuxt-tooling'] });
+  } finally {
+    FRAMEWORK_FAMILIES.nuxt.pop();
+  }
+  assert.ok(!/No active rule covers/.test(active.note ?? ''), active.note);
+  assert.deepEqual(active.plan.families['nuxt-tooling'], ['.nuxtrc', 'Dockerfile', 'package.json']);
+  // beside a root composer.json the PHP files and composer.json stay with the PHP run
+  const repo = repoWith({ ...COMPOSER, 'frontend/package.json': NUXT_APP, 'frontend/app/app.vue': 'a\n', 'frontend/.nuxtrc': 'a\n', 'frontend/page.php': '<?php\n', 'app/A.php': '<?php\n' });
+  commit(repo.dir, { 'composer.json': { require: { 'laravel/framework': '^12.0' } }, 'frontend/app/app.vue': 'b\n', 'frontend/.nuxtrc': 'b\n', 'frontend/page.php': '<?php\n// b\n', 'app/A.php': '<?php\n// b\n' });
+  const { plan } = vuePlan(repo, 'nuxt');
+  assert.match(noteOf(plan, 'Not covered: the Nuxt rules'), /No active rule covers 1 changed file: `frontend\/\.nuxtrc`\.$/);
+  const left = noteOf(plan, 'Not read by the Nuxt run');
+  assert.match(left, /`app\/A\.php`/);
+  assert.ok(!left.includes('.nuxtrc') && !noteOf(plan, 'Not covered: the Nuxt rules').includes('.php') && !noteOf(plan, 'Not covered: the Nuxt rules').includes('composer.json'));
 });
 
 test('a plain Vue app at the root: the Node plan hands nothing on, and the Vue report does not say the app was not audited', () => {
