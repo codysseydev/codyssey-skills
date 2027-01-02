@@ -125,7 +125,7 @@ Each rule in the reference files starts with its ID, a stable code such as `NUXT
 | Any change in any language | `../core-kanon/references/core.md` |
 | The project layout, `nuxt.config.ts`, a module, a layer, a plugin, route middleware, an import | `references/nuxt-structure.md` |
 | `useFetch`, `useAsyncData`, `$fetch`, `useState`, a cache key | `references/nuxt-data.md` |
-| A route, middleware or util in `server/`, input validation, runtime config | `references/nuxt-server.md` |
+| A route, middleware, repository, Nitro plugin or util in `server/`, code in `shared/`, input validation, runtime config | `references/nuxt-server.md` |
 | The Nuxt CLI, generated types, the typecheck, `@nuxt/test-utils`, build and deploy settings | `references/nuxt-tooling.md` |
 | Fonts, a `NuxtLink` in a list, images, head tags, JSON-LD, a server handler that changes data | `references/nuxt-page.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `../vue-kanon/references/guard-rows.md`, then `references/guard-rows.md` |
@@ -153,23 +153,22 @@ values are listed there.
 
 ## Status
 
-- The five rule files are generated from the catalog. Four of them hold only their scope and
-  section headings today; #395 to #398 add the entries to the catalog. A rule shows in its
-  file once its entry is `active`.
-- The fifth, `nuxt-page.md`, has eleven page rules in the catalog. They are `candidate`, so
-  they do not show in the file yet.
+- The five rule files are generated from the catalog and show no rule yet. #395, #397, #398
+  and #387 added the `nuxt-structure`, `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries
+  as `candidate`. #396 adds the entries of `nuxt-data`. A rule shows in its file once its
+  entry is `active`.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
 - `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and
   audits a family once it holds an active rule; until then it reports its rules as not covered.
 - The Detection section of `node-kanon` does not name `nuxt` yet and sends a Nuxt app to
   `node-kanon`. #382 changes it. Until then, use the table in `../vue-kanon/SKILL.md`.
-- Not decided: where the handler functions in `server/` come from. Nuxt 4.6 added the
-  import `nuxt/server`. The auto-imported functions of the same names are the ones of h3,
-  the HTTP library under Nitro 2, and they behave differently in places, so the Nuxt docs
-  advise the explicit import
-  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). Mixing
-  the two fails at runtime: a `nuxt/server` helper such as `readValidatedBody` inside an
-  auto-imported `defineEventHandler` answers with a 500 and the code `NUXT_E8012`
-  (https://nuxt.com/docs/4.x/getting-started/upgrade, read 2026-12-27). The explicit
-  import goes against "framework APIs are auto-imported" above. #397 writes the rule.
+- Not decided by the owner yet: which handler functions `server/` uses. `NUXTSRV-005` is
+  written as a `candidate` with the recommended option, and the owner reviews it later. It
+  says that the handler functions are the auto-imported ones of h3, the HTTP library under
+  Nitro 2, and that server code imports nothing from `nuxt/server`, except in a library
+  callback that hands over an event of `nuxt/server`. A mix of the two fails at runtime: a
+  `nuxt/server` helper such as `readValidatedBody` in an auto-imported handler answers 500
+  with the code `NUXT_E8012`. The Nuxt docs advise the explicit import from `nuxt/server`
+  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). Under the
+  rule, that move belongs with the rules for Nuxt 5.

@@ -105,11 +105,12 @@ Five folders, five different jobs:
   until a family holds an active rule (#399).
 - `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next
   to `vue-kanon`, `typescript-kanon` and `core-kanon`. Its five rule files (`nuxt-structure.md`,
-  `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`, `nuxt-page.md`) are generated from the catalog.
-  The first four hold scope and headings only until #395 to #398 add the entries; the page rules are
-  `candidate` and do not show yet. `references/index.md` also lists the statements in upstream skills
-  and docs that a rule could contradict. `kanon-pr-audit` audits a Nuxt app the way it audits a Vue
-  app (#399).
+  `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`, `nuxt-page.md`) are generated from the catalog
+  and hold no rules yet. #395, #397, #398 and #387 added the `nuxt-structure`, `nuxt-server`,
+  `nuxt-tooling` and `nuxt-page` entries as `candidate`, and #396 adds the entries of `nuxt-data`; a
+  rule shows in its file once its entry is `active`. `references/index.md` also lists the statements in
+  upstream skills and docs that a rule could contradict. `kanon-pr-audit` audits a Nuxt app the way
+  it audits a Vue app (#399).
 - `vue-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/vue-kanon-audit`. It covers
   Vue and Nuxt.
 - `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app

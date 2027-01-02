@@ -23,9 +23,9 @@ export default defineNuxtConfig({
 
 ## Server code reads settings through the runtime config
 
-Code in `server/` reads a setting with `useRuntimeConfig`, not from `process.env`. Nuxt fills `runtimeConfig` from the `NUXT_` environment variables when the server starts, and converts and types the values (https://nuxt.com/docs/4.x/guide/going-further/runtime-config, read 2026-12-27). `nuxt.config.ts` is outside `server/` and may read the environment at build time. Tests are exempt, since TSTEST-005 in `typescript-kanon` lets a test set a variable and restore it: files named `*.test.*` or `*.spec.*`, and folders named `test`, `tests` or `__tests__`. The rule is written in #397.
+Code in `server/` reads a setting with `useRuntimeConfig`, not from `process.env`. Nuxt fills `runtimeConfig` from the `NUXT_` environment variables when the server starts, and converts and types the values (https://nuxt.com/docs/4.x/guide/going-further/runtime-config, read 2026-12-27). `nuxt.config.ts` is outside `server/` and may read a value at build time, but not a private one that ends up in the build (`NUXTSRV-012`). Tests are exempt, since TSTEST-005 in `typescript-kanon` lets a test set a variable and restore it: files named `*.test.*` or `*.spec.*`, and folders named `test`, `tests` or `__tests__`. The rule is `NUXTSRV-010`.
 
-Oxlint `node/no-process-env` does not replace this row: it misses `const { env } = process` and `import { env } from 'node:process'`.
+Oxlint `node/no-process-env` does not replace this row: it misses `const { env } = process` and `import { env } from 'node:process'`. It does cover `app/`, which the row leaves out: the helper reads a `.vue` file as plain text and would report `process.env` in a comment or in page text.
 
 The row lists `nuxt.config.*` in `files` and in `except`. That file is never judged. Without it, the row would fail with "scans no file" in a frontend-only app, which has no `server/` folder.
 
@@ -35,7 +35,7 @@ const ENV_DESTRUCTURED =
   /\{(?:[^{}]|\{[^{}]*\}){0,200}\benv\b(?:[^{}]|\{[^{}]*\}){0,200}\}\s*(?:=|from)\s*(?:(?:await\s+import|require)\s*\(\s*)?['"]?(?:node:|globalThis\.)?process\b(?!-)/;
 
 guardRow({
-  id: 'NUXTSRV-xxx-process-env',
+  id: 'NUXTSRV-010-process-env',
   files: ['{server,layers/*/server}/**/*.{ts,mts,cts,js,mjs,cjs}', 'nuxt.config.*'],
   except: [
     'nuxt.config.*',
@@ -53,8 +53,8 @@ Misses: a read in `app/` or `shared/`, and `import.meta.env` anywhere. A route i
 
 ## Row index
 
-| Row | Files scanned | Rule area | Placeholder id |
+| Row | Files scanned | Rule area | Row id |
 |---|---|---|---|
-| `process.env` in server code | `server/`, also in a layer | server | `NUXTSRV-xxx-process-env` |
+| `process.env` in server code | `server/`, also in a layer | server | `NUXTSRV-010-process-env` |
 
 A rule that has a row here names it in its `Check:` line.

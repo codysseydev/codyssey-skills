@@ -9,6 +9,9 @@ paths:
   - 'assets/**'
   - 'server/**'
   - 'nuxt.config.*'
+  - 'layers/*/app/**'
+  - 'layers/*/server/**'
+  - 'layers/*/nuxt.config.*'
 ---
 
 # Nuxt pages: fonts, links, images, head tags and server handlers
