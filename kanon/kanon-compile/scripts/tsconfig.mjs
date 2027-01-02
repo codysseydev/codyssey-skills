@@ -2,8 +2,9 @@
 // stacks turn on, and the proof that each option makes `tsc` report what the catalog says it reports. tsc checks are
 // compiled for the node and nestjs stacks only. The spec file is kanon/kanon-compile/tsc.json.
 import { spawnSync } from 'node:child_process';
+import { realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { INCLUDE, exampleFiles, projectStackOf, withProject } from './example-project.mjs';
+import { INCLUDE, PROOF_TSCONFIG, exampleFiles, projectStackOf, tsconfigText, withProject } from './example-project.mjs';
 import { checkNeeds, checkPackages, textOf } from './oxlint.mjs';
 import { NODE_STACKS, TOOL_TIMEOUT_MS, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOfItem } from './shared.mjs';
 
@@ -112,9 +113,10 @@ export function compileTsc(catalog, spec, stack) {
 
 // ---- running tsc -------------------------------------------------------------------------
 
-// Runs the project's tsconfig.json with no colours. `cwd` is the project folder.
-export function runTsc(bin, { cwd }) {
-  const run = spawnSync(bin, ['-p', 'tsconfig.json', '--pretty', 'false', '--noEmit'], { encoding: 'utf8', cwd, timeout: TOOL_TIMEOUT_MS });
+// Runs the proof's tsconfig with no colours. `cwd` is the project folder. With `list` it prints the files of the program and checks
+// nothing.
+export function runTsc(bin, { cwd, list = false }) {
+  const run = spawnSync(bin, ['-p', PROOF_TSCONFIG, '--pretty', 'false', list ? '--listFilesOnly' : '--noEmit'], { encoding: 'utf8', cwd, timeout: TOOL_TIMEOUT_MS });
   return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, status: run.status, failed: Boolean(run.error) };
 }
 
@@ -148,14 +150,23 @@ const insideInclude = (file) => INCLUDE.some((entry) => file === entry || file.s
 // The option set with every option of the entry turned off: the opposite for a boolean, left out for any other value.
 const offOptions = (options) => Object.fromEntries(Object.entries(options).map(([name, value]) => [name, typeof value === 'boolean' ? !value : undefined]));
 
-function checkProject(ctx, { stack, files, options }) {
-  return withProject(ctx.dir, { stack, files, compilerOptions: options }, (cwd) => parseTsc(ctx.run({ cwd })));
+// The options stand in a file of the proof's own, written after the example's files, so a `tsconfig.json` of the example changes
+// nothing. With `main` the result also says whether that file is in the program.
+function checkProject(ctx, { stack, files, options, main }) {
+  return withProject(ctx.dir, { stack, files }, (cwd) => {
+    writeFileSync(path.join(cwd, PROOF_TSCONFIG), tsconfigText(stack, options));
+    const parsed = parseTsc(ctx.run({ cwd }));
+    if (main === undefined || parsed.crashed) return parsed;
+    const listed = ctx.run({ cwd, list: true });
+    if (listed.failed || listed.status !== 0) return { crashed: `tsc could not list the files of the program: ${`${listed.stderr}${listed.stdout}`.trim().split('\n')[0]}` };
+    return { ...parsed, readsMain: listed.stdout.split('\n').includes(realpathSync(path.join(cwd, main))) };
+  });
 }
 
 const keyOf = (d) => `${d.file} ${d.code} ${d.line}`;
 
 // ctx: `{ run({ cwd }), dir, stacks }`. Proves an entry: the option on, the bad example gets one of `codes`. The option off, it
-// gets none of them. The option on, the good example gets no error at all, and nor does the good example of another entry
+// gets none of them. The main file of both is in the program. The option on, the good example gets no error at all, and nor does the good example of another entry
 // that is in effect in a stack this entry is in effect in, beyond what it already had with the option off.
 export function proveTscEntry({ id, entry }, entrySpec, ctx, others = []) {
   const { bad, good } = entry.examples ?? {};
@@ -173,11 +184,14 @@ export function proveTscEntry({ id, entry }, entrySpec, ctx, others = []) {
   const on = entrySpec.options;
   const off = offOptions(on);
   const runs = {
-    badOn: checkProject(ctx, { stack, files: badFiles, options: on }),
+    badOn: checkProject(ctx, { stack, files: badFiles, options: on, main: badFiles[0].path }),
     badOff: checkProject(ctx, { stack, files: badFiles, options: off }),
-    goodOn: checkProject(ctx, { stack, files: goodFiles, options: on }),
+    goodOn: checkProject(ctx, { stack, files: goodFiles, options: on, main: goodFiles[0].path }),
   };
   for (const [name, run] of Object.entries(runs)) if (run.crashed) return crashed(`${name}: ${run.crashed}`);
+  for (const [kind, run, files] of [['bad', runs.badOn, badFiles], ['good', runs.goodOn, goodFiles]]) {
+    if (!run.readsMain) return unproven(`The main file of the ${kind} example, ${files[0].path}, is not in the program that tsc checks, so the result says nothing about it.`);
+  }
   if (wanted(runs.badOn.diagnostics).length === 0) return unproven(`With the option on, tsc reports none of ${entrySpec.codes.join(', ')} on the bad example.`);
   if (wanted(runs.badOff.diagnostics).length > 0) return unproven(`With the option off, tsc still reports ${entrySpec.codes.join(' or ')} on the bad example, so the option is not what reports it.`);
   if (runs.goodOn.diagnostics.length > 0) {

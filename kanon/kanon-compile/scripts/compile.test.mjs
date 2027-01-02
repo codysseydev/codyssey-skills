@@ -11,7 +11,7 @@ import { GlobError, globMatches, inScope, intersectGlobs, mergeSettings, parseGl
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
 import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, withProject, writeProject } from './example-project.mjs';
-import { checkTscSpec, parseTsc, renderTsc } from './tsconfig.mjs';
+import { checkTscSpec, parseTsc, proveTscEntry, renderTsc, runTsc } from './tsconfig.mjs';
 import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, runVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
 import {
   EXPRESSIONS,
@@ -4412,6 +4412,7 @@ test('example projects: check refuses a file that a tool of the proof would load
     'test/architectureRules.test.ts/a.ts': 'takes the place of test/architectureRules.test.ts, which the proof writes',
     test: 'takes the place of test/architectureRules.test.ts, which the proof writes',
     'kanon.oxlintrc.json': 'takes the place of kanon.oxlintrc.json, which the proof writes',
+    'tsconfig.kanon-proof.json': 'takes the place of tsconfig.kanon-proof.json, which the proof writes',
   };
   for (const [file, why] of Object.entries(refused)) {
     for (const kind of ['bad', 'good']) {
@@ -4923,6 +4924,26 @@ test('Node proofs: a package.json of an example that has the name of a JS plugin
   const result = proveNodeOxlint(item, spec, ctx);
   assert.equal(existsSync(mark), false, 'the example did not run');
   assert.deepEqual(result, { proven: true });
+});
+
+test('Node proofs: a tsc check is proven only when tsc reads the main file of both examples with the options of the proof', { skip: needsRegistry(), timeout: 600_000 }, () => {
+  const install = sharedInstall();
+  const bad = 'export enum Status {\n  Paid,\n}\n';
+  const fine = 'export const a = 1;\n';
+  const own = { path: 'tsconfig.json', code: '{ "compilerOptions": { "noEmit": true }, "include": ["src"] }' };
+  const helper = { path: 'src/b.ts', code: 'export const b = 1;\n' };
+  const spec = { options: { erasableSyntaxOnly: true }, codes: ['TS1294'] };
+  const ctx = { run: (job) => runTsc(install.bin('tsc'), job), dir: install.dir, stacks: ['node'] };
+  const proveWith = (examples, others) => proveTscEntry({ id: 'N-001', entry: { scope: 'node', family: 'node-tooling', examples: { bad, good: fine, ...examples } } }, spec, ctx, others);
+  assert.deepEqual(proveWith({}), { proven: true });
+  assert.deepEqual(proveWith({ good_project: { files: [own, helper] } }), { proven: true });
+  assert.match(proveWith({ good: bad, good_project: { files: [own] } }).reason, /With the option on, tsc reports TS1294 on the good example/);
+  assert.deepEqual(proveWith({ bad_project: { files: [{ ...own, code: '{ "compilerOptions": { "erasableSyntaxOnly": true } }' }] } }), { proven: true });
+  const unread = (kind, file) => ({ proven: false, reason: `The main file of the ${kind} example, ${file}, is not in the program that tsc checks, so the result says nothing about it.` });
+  for (const file of ['src/a.js', 'src/a.txt']) assert.deepEqual(proveWith({ good: bad, good_project: { path: file, files: [helper] } }), unread('good', file));
+  assert.deepEqual(proveWith({ bad: fine, bad_project: { path: 'src/a.js', files: [{ path: 'src/b.ts', code: bad }] } }), unread('bad', 'src/a.js'));
+  const other = { id: 'N-002', stack: 'node', files: [{ path: 'src/example.ts', code: bad }, own] };
+  assert.deepEqual(proveWith({}, [other]).conflicts, ['N-002'], 'the tsconfig.json of another entry does not hide a conflict');
 });
 
 test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts, a root-only region and ./dir globs written by an author', { skip: needsRegistry(), timeout: 300_000 }, (t) => {

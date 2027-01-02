@@ -46,7 +46,8 @@ export const INCLUDE = ['src', 'test', 'scripts', 'vitest.config.ts'];
 // The files that a proof writes into the project folder itself.
 export const GUARD_TEST = 'test/architectureRules.test.ts';
 export const OXLINT_CONFIG = 'kanon.oxlintrc.json';
-const PROOF_FILES = [GUARD_TEST, OXLINT_CONFIG];
+export const PROOF_TSCONFIG = 'tsconfig.kanon-proof.json';
+const PROOF_FILES = [GUARD_TEST, OXLINT_CONFIG, PROOF_TSCONFIG];
 
 // `nestjs` for an entry that is in the nestjs stack only (its example may use decorators), `node` for any other.
 export const projectStackOf = (stacks) => (stacks.includes('node') || !stacks.includes('nestjs') ? 'node' : 'nestjs');
@@ -119,6 +120,7 @@ export function exampleFiles(entry, kind, stack) {
 
 export const projectJson = () => `${JSON.stringify({ private: true, type: 'module' }, null, 2)}\n`;
 
+// `overrides` changes the options of the pack (an `undefined` value removes an option).
 export function tsconfigText(stack, overrides = {}) {
   const compilerOptions = { ...COMPILER_OPTIONS[stack], skipLibCheck: true, ...overrides };
   for (const [name, value] of Object.entries(overrides)) if (value === undefined) delete compilerOptions[name];
@@ -126,10 +128,10 @@ export function tsconfigText(stack, overrides = {}) {
 }
 
 // Writes a project into `dir`: package.json and tsconfig.json first, then the example's files, so an example may bring
-// its own. `compilerOptions` overrides the pack's (an `undefined` value removes an option).
-export function writeProject(dir, { stack, files, compilerOptions = {} }) {
+// its own.
+export function writeProject(dir, { stack, files }) {
   writeFileSync(path.join(dir, 'package.json'), projectJson());
-  writeFileSync(path.join(dir, 'tsconfig.json'), tsconfigText(stack, compilerOptions));
+  writeFileSync(path.join(dir, 'tsconfig.json'), tsconfigText(stack));
   for (const file of files) {
     const target = path.resolve(dir, file.path);
     if (!target.startsWith(`${path.resolve(dir)}${path.sep}`)) throw new Error(`${file.path} is outside the project folder`);
