@@ -1,6 +1,8 @@
 ---
 paths:
   - '**/*.go'
+  - '**/migrations/**/*.sql'
+  - '**/docs/glossary.md'
 ---
 
 # Go language

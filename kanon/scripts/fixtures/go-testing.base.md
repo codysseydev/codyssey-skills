@@ -1,7 +1,15 @@
 ---
 paths:
-  - '**/*_test.go'
+  - '**/*.go'
+  - '**/migrations/**/*.sql'
   - '**/testdata/**'
+  - '.factory/recipe.yml'
+  - '.github/**'
+  - '**/scripts/**'
+  - '**/*.sh'
+  - '**/Makefile'
+  - '**/docker-compose*.y*ml'
+  - '**/compose*.y*ml'
 ---
 
 # Go testing

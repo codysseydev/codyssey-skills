@@ -1,7 +1,7 @@
 ---
 paths:
-  - '**/internal/**/*.go'
-  - '**/cmd/**/*.go'
+  - '**/*.go'
+  - '**/queries/**/*.sql'
 ---
 
 <!-- Generated from kanon/catalog/go-http.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->
