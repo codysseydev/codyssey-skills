@@ -51,6 +51,8 @@ checks:
     run: node --test kanon/kanon-codebase-audit/scripts/hotspots.test.mjs
   - name: kanon-drift-tests
     run: node --test kanon/kanon-drift/scripts/drift.test.mjs
+  - name: kanon-rule-changes-tests
+    run: node --test kanon/kanon-drift/scripts/rule-changes.test.mjs
   - name: kanon-explain-tests
     run: node --test kanon/kanon-explain/scripts/explain.test.mjs
   - name: typescript-kanon-entries-tests

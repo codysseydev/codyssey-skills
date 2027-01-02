@@ -777,6 +777,9 @@ const PARITY_GOOD = [
   'small_tables:\n  - zeta\n  - alpha\nmode: canon-first\n',
   'small_tables:\n  - users\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
   'small_tables:\n  - users\n  - Users\n',
+  "kanon_sha: '0123456789abcdef0123456789abcdef01234567'\n",
+  'mode: canon-first\nkanon_sha: "0123456789abcdef0123456789abcdef01234567"\n',
+  'kanon_sha: abcdef0123456789abcdef0123456789abcdef01\n',
 ];
 const PARITY_BAD = [
   'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
@@ -838,6 +841,16 @@ const PARITY_BAD = [
   'small_tables:\n- users\n',
   'small_tables:\n  - users\n    more: 1\n',
   'small_tables:\n  - users\n      - plans\n',
+  'kanon_sha: 0123456789abcdef0123456789abcdef01234567\n',
+  "kanon_sha: '0123456789abcdef0123456789abcdef0123456'\n",
+  "kanon_sha: '0123456789abcdef0123456789abcdef012345678'\n",
+  "kanon_sha: '0123456789ABCDEF0123456789ABCDEF01234567'\n",
+  "kanon_sha: '0123456'\n",
+  "kanon_sha: ''\n",
+  'kanon_sha:\n',
+  "kanon_sha:\n  - '0123456789abcdef0123456789abcdef01234567'\n",
+  "kanon_sha: '0123456789abcdef0123456789abcdef01234567'\nkanon_sha: '0123456789abcdef0123456789abcdef01234567'\n",
+  "kanon_sha: '0123456789abcdef0123456789abcdef01234567' # c\n",
 ];
 
 test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
@@ -875,10 +888,23 @@ test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
       assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
       assert.equal(js.value.ai_policy, expected[i].value.ai_policy ?? null, label);
       assert.equal(js.value.database, expected[i].value.database ?? null, label);
+      assert.equal(js.value.kanon_sha, expected[i].value.kanon_sha ?? null, label);
       assert.deepEqual(js.value.small_tables, expected[i].value.small_tables ?? [], label);
       assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
     }
   }
+});
+
+test('kanon_sha changes nothing in the findings or the report', (t) => {
+  const dir = scratch(t);
+  const yml = path.join(dir, 'kanon.yml');
+  const outputs = (text) => {
+    writeFileSync(yml, text);
+    assert.equal(cli(base(dir, ['--kanon-yml', yml])), 0);
+    return [readFileSync(path.join(dir, 'findings.json'), 'utf8'), readFileSync(path.join(dir, 'report.md'), 'utf8')];
+  };
+  const overlay = fixture('project-first.kanon.yml');
+  assert.deepEqual(outputs(`kanon_sha: '0123456789abcdef0123456789abcdef01234567'\n${overlay}`), outputs(overlay));
 });
 
 test('L1: stale outputs are removed, and an output that cannot be written is exit 2 naming the path', (t) => {

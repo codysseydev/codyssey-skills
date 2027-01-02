@@ -340,10 +340,11 @@ function scalar(raw, n) {
   return text;
 }
 
-// Returns { mode: string | null, ai_policy: 'required' | null, runtime: string | null, database: string | null, small_tables: string[], overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+// Returns { mode: string | null, ai_policy: 'required' | null, runtime: string | null, database: string | null, small_tables: string[], kanon_sha: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
 // ai_policy marks a client repo for the AI policy check (check-policy.py); the audit ignores it.
+// kanon_sha is the codyssey-skills commit the project was written against; the audit ignores it too.
 export function parseKanonYml(text) {
-  const out = { mode: null, ai_policy: null, runtime: null, database: null, small_tables: [], overlay: [] };
+  const out = { mode: null, ai_policy: null, runtime: null, database: null, small_tables: [], kanon_sha: null, overlay: [] };
   const seenTop = new Set();
   const ids = new Map();
   const starts = [];
@@ -412,6 +413,12 @@ export function parseKanonYml(text) {
         const v = scalar(value, n);
         if (!Object.hasOwn(DATABASES, v)) fail(`database must be one of ${Object.keys(DATABASES).join(', ')} (got ${JSON.stringify(v)})`);
         out.database = v;
+        top = null;
+      } else if (key === 'kanon_sha') {
+        if (value === '') fail('kanon_sha needs a value');
+        const v = scalar(value, n);
+        if (!/^[0-9a-f]{40}$/.test(v)) fail(`kanon_sha must be a full commit sha, 40 lowercase hex characters (got ${JSON.stringify(v)})`);
+        out.kanon_sha = v;
         top = null;
       } else if (key === 'small_tables') {
         if (value !== '') fail('small_tables is a list');

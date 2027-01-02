@@ -146,7 +146,7 @@ def parse_kanon_yml(text):
 
     The subset: `key: value` at column 0, `  - key: value` list items, `    key: value` item keys,
     `      - value` list items under an item key, `  - name` items under `small_tables:`, and full-line # comments.
-    The values of `database` and `small_tables` are checked here, as findings.mjs checks them when it reads the file.
+    The values of `database`, `small_tables` and `kanon_sha` are checked here, as findings.mjs checks them when it reads the file.
     """
     out = {}
     top = item = sub = None
@@ -173,11 +173,15 @@ def parse_kanon_yml(text):
                 raise ValueError(f"line {number}: small_tables is a list")
             if key == "database" and not value:
                 raise ValueError(f"line {number}: database needs a value")
+            if key == "kanon_sha" and not value:
+                raise ValueError(f"line {number}: kanon_sha needs a value")
             if value:
                 out[key] = _scalar(value, number)
                 top = None
                 if key == "database" and out[key] not in DATABASES:
                     raise ValueError(f"line {number}: database must be one of {', '.join(DATABASES)} (got {json.dumps(out[key])})")
+                if key == "kanon_sha" and not re.fullmatch(r"[0-9a-f]{40}", out[key]):
+                    raise ValueError(f"line {number}: kanon_sha must be a full commit sha, 40 lowercase hex characters (got {json.dumps(out[key])})")
             else:
                 out[key] = []
                 top = key

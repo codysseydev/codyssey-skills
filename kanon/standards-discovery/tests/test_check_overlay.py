@@ -395,6 +395,25 @@ class SchemaMutations(Golden):
         theirs = {name: (r["framework"], r["families"][0]) for name, r in json.loads(done.stdout).items()}
         self.assertEqual(co().RUNTIMES, theirs)
 
+    def test_a_quoted_kanon_sha_passes(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nkanon_sha: '0123456789abcdef0123456789abcdef01234567'\n")
+        code, result = self.check()
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
+    def test_a_kanon_sha_that_is_not_a_full_sha_fails(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nkanon_sha: '0123456'\n")
+        self.assertProblem("kanon_sha must be a full commit sha")
+
+    def test_the_schema_takes_a_full_lowercase_kanon_sha_only(self):
+        with open(co().SCHEMA_PATH, encoding="utf-8") as handle:
+            schema = json.load(handle)
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        self.assertEqual(co().validate(schema, {"mode": "project-first", "kanon_sha": sha}), [])
+        for value in (sha[:39], sha + "8", sha.upper(), ""):
+            with self.subTest(value=value):
+                errors = co().validate(schema, {"mode": "project-first", "kanon_sha": value})
+                self.assertIn("does not match pattern", json.dumps(errors))
+
     def test_both_database_keys_pass(self):
         # `Silent on` depends on the database rows of families.json, so only the parser and the schema are asked here.
         self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\ndatabase: mysql\nsmall_tables:\n  - plans\n  - 'public.roles'\n")
