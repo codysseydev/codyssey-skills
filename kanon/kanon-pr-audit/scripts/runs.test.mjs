@@ -15,7 +15,9 @@ const skillDir = path.join(here, '..');
 const runsScript = path.join(here, 'runs.mjs');
 const findingsScript = path.join(here, 'findings.mjs');
 const kanon = path.join(here, '..', '..');
-process.env.GIT_CONFIG_GLOBAL = path.join(kanon, '..', 'tests', 'gitconfig');
+// No background git maintenance in the test repositories, see tests/gitconfig.
+const gitconfig = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
+process.env.GIT_CONFIG_GLOBAL = gitconfig;
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'kanon-runs-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
