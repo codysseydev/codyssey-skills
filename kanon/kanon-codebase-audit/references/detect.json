@@ -2741,7 +2741,10 @@
         "UseFactory",
         "extends Factory",
         "guessFactoryNamesUsing(",
-        "guessModelNamesUsing("
+        "guessModelNamesUsing(",
+        "UseModel",
+        "protected $model",
+        "protected static $factory"
       ]
     },
     {

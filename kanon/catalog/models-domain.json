@@ -164,7 +164,10 @@
               "UseFactory",
               "extends Factory",
               "guessFactoryNamesUsing(",
-              "guessModelNamesUsing("
+              "guessModelNamesUsing(",
+              "UseModel",
+              "protected $model",
+              "protected static $factory"
             ]
           },
           "checks": [
@@ -328,7 +331,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "grep: `DB::transaction` or `beginTransaction` in a controller, console command or queued job class",
+              "coverage": "grep: `DB::transaction(`, `->transaction(` or `beginTransaction(` in a controller, console command or queued job class; a hit is a violation when a handler call or a dispatch runs inside that transaction",
               "status": "draft"
             }
           ],
@@ -484,8 +487,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function __invoke(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function __invoke(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::first();\n    }\n}\n\nnamespace App\\Billing\\ListPaidInvoices;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class ListPaidInvoicesQueryHandler\n{\n    public function __construct(private ConnectionInterface $connection)\n    {\n    }\n\n    public function handle(ListPaidInvoicesQuery $query): array\n    {\n        // Raw SQL on a table that has a model.\n        return $this->connection->select('select * from invoices where paid_at is not null');\n    }\n}",
-            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function __invoke(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::query()->oldest()->first();\n    }\n}\n\nnamespace App\\Health\\GetStatus;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class GetStatusQueryHandler\n{\n    public function __construct(private ConnectionInterface $connection)\n    {\n    }\n\n    public function handle(GetStatusQuery $query): void\n    {\n        // The query touches no table, so there is no model to start from. An unreachable database throws.\n        $this->connection->selectOne('select 1');\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function handle(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function handle(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function handle(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::first();\n    }\n}\n\nnamespace App\\Billing\\ListPaidInvoices;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class ListPaidInvoicesQueryHandler\n{\n    public function __construct(private ConnectionInterface $connection)\n    {\n    }\n\n    public function handle(ListPaidInvoicesQuery $query): array\n    {\n        // Raw SQL on a table that has a model.\n        return $this->connection->select('select * from invoices where paid_at is not null');\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function handle(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function handle(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::query()->oldest()->first();\n    }\n}\n\nnamespace App\\Health\\GetStatus;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class GetStatusQueryHandler\n{\n    public function __construct(private ConnectionInterface $connection)\n    {\n    }\n\n    public function handle(GetStatusQuery $query): void\n    {\n        // The query touches no table, so there is no model to start from. An unreachable database throws.\n        $this->connection->selectOne('select 1');\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
@@ -1351,8 +1354,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Auth\\Access\\AuthorizationException;\nuse RuntimeException;\nuse Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isShipped()) {\n            throw new RuntimeException('Order already shipped');\n        }\n\n        if ($order->isArchived()) {\n            throw new NotFoundHttpException();\n        }\n\n        if ($order->isLocked()) {\n            throw new AuthorizationException();\n        }\n\n        abort_if($order->isDisputed(), 409);\n\n        $order->cancel();\n    }\n}",
-            "good": "namespace App\\Orders\\CancelOrder;\n\nuse DomainException;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->cancel();\n    }\n}\n\nfinal class Order extends Model\n{\n    public function cancel(): void\n    {\n        if ($this->shipped_at !== null) {\n            throw new OrderAlreadyShipped($this->id);\n        }\n    }\n}\n\nfinal class OrderAlreadyShipped extends DomainException {}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Auth\\Access\\AuthorizationException;\nuse RuntimeException;\nuse Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function handle(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isShipped()) {\n            throw new RuntimeException('Order already shipped');\n        }\n\n        if ($order->isArchived()) {\n            throw new NotFoundHttpException();\n        }\n\n        if ($order->isLocked()) {\n            throw new AuthorizationException();\n        }\n\n        abort_if($order->isDisputed(), 409);\n\n        $order->cancel();\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Orders\\CancelOrder;\n\nuse DomainException;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function handle(CancelOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->cancel();\n    }\n}\n\nfinal class Order extends Model\n{\n    public function cancel(): void\n    {\n        if ($this->shipped_at !== null) {\n            throw new OrderAlreadyShipped($this->id);\n        }\n    }\n}\n\nfinal class OrderAlreadyShipped extends DomainException {}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
@@ -1434,8 +1437,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    public function __invoke(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}",
-            "good": "namespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    /**\n     * @return array<string, int>\n     */\n    public function __invoke(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    /**\n     * @param list<InvoiceLine> $lines\n     * @return array<string, int>\n     */\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    public function handle(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    /**\n     * @return array<string, int>\n     */\n    public function handle(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    /**\n     * @param list<InvoiceLine> $lines\n     * @return array<string, int>\n     */\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}"
           },
           "status": "active"
         },

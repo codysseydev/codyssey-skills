@@ -270,8 +270,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function __invoke(ExportRevenueQuery $query): string\n    {\n        return env('REPORTS_DISK') . '/' . $query->month . '.csv';\n    }\n}",
-            "good": "namespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function __invoke(ExportRevenueQuery $query): string\n    {\n        return config('reports.disk') . '/' . $query->month . '.csv';\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function handle(ExportRevenueQuery $query): string\n    {\n        return env('REPORTS_DISK') . '/' . $query->month . '.csv';\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function handle(ExportRevenueQuery $query): string\n    {\n        return config('reports.disk') . '/' . $query->month . '.csv';\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"

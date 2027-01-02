@@ -480,8 +480,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function __invoke(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, env('STRIPE_SECRET'));\n    }\n}",
-            "good": "namespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function __invoke(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, config('services.stripe.secret'));\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function handle(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, env('STRIPE_SECRET'));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function handle(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, config('services.stripe.secret'));\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"

@@ -32,8 +32,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
-            "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function __invoke(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function handle(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -110,8 +110,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
-            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    /**\n     * @return list<RevenueRow>\n     */\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function handle(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    /**\n     * @return list<RevenueRow>\n     */\n    public function handle(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
@@ -230,8 +230,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommandHandler;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
-            "good": "namespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        $this->bus->dispatch(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -412,8 +412,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\ArchiveReport;\n\nuse App\\Reports\\Report;\n\nfinal readonly class ArchiveReportCommand\n{\n    public function __construct(public string $reportId) {}\n}\n\nfinal readonly class ArchiveReportCommandHandler\n{\n    public function __invoke(ArchiveReportCommand $command): void\n    {\n        Report::findOrFail($command->reportId)->archive();\n    }\n}",
-            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nfinal readonly class RevenueByMonthQuery\n{\n    public function __construct(public int $year) {}\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Reporting\\ArchiveReport;\n\nuse App\\Reports\\Report;\n\nfinal readonly class ArchiveReportCommand\n{\n    public function __construct(public string $reportId) {}\n}\n\nfinal readonly class ArchiveReportCommandHandler\n{\n    public function handle(ArchiveReportCommand $command): void\n    {\n        Report::findOrFail($command->reportId)->archive();\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Reporting\\RevenueByMonth;\n\nfinal readonly class RevenueByMonthQuery\n{\n    public function __construct(public int $year) {}\n}"
           },
           "duplicate_of": "ARCH-003",
           "status": "active"
@@ -504,8 +504,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
-            "good": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function handle(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",

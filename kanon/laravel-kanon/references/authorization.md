@@ -11,7 +11,7 @@ Applies to: owned-resource handlers, capability-gated routes, guards, Form Reque
 
 ## Ownership gates live in model lookups
 
-- `AUTH-003` An owned-resource handler **MUST** resolve actor plus resource through a model method that asserts membership/ownership and throws: `Team::findByIdForMemberOrFail($teamId, $userId)` for reads, `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged writes. Never `find()` plus a manual check in the handler.
+- `AUTH-003` An owned-resource handler **MUST** resolve actor plus resource through a model method that asserts membership/ownership and throws: `Team::findByIdForMemberOrFail($teamId, $userId)` for reads, `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged writes. Never `find()` plus a manual check in the handler. The finder puts both ids in its query (AUTH-002); it does not load the record by id and compare the owner afterwards. When no row comes back it throws the exception of AUTH-004, so an unknown id and another user's record get the same 403.
 - `AUTH-008` The ownership gate **MUST** run before any state check, so a non-owner learns nothing about the resource's state.
 - `AUTH-009` An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never loose `==`.
 - `AUTH-004` The gate **MUST** throw a domain exception that renders itself as 403. Controllers **MUST NOT** build 403 responses inline.
