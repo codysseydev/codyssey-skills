@@ -4072,7 +4072,7 @@ test('option sets: a region that means the root only is written with ./, which O
 });
 
 test('globs: braces may not hold ** or mix alternatives with and without a slash, and the message says to write list items', () => {
-  for (const glob of ['{src/**,test/**}', '{src/**}', 'src/{a,**}', '{**,src}/x.ts', '{*.test.ts,src/**}', '{a/b,c}']) {
+  for (const glob of ['{src/**,test/**}', '{src/**}', 'src/{a,**}', '{**,src}/x.ts', '{*.test.ts,src/**}', '{a/b,c}', '{src/**,{a,b}}', '{a.ts,{b/c,d/e}.ts}', '{a,{b,c}}/x.ts']) {
     assert.throws(() => parseGlob(glob), (error) => error instanceof GlobError && /separate list items/.test(error.message) && error.message.includes(glob), glob);
   }
   for (const glob of ['*.{ts,tsx}', 'src/{a,b}/**', '{src,test}/**/*.ts', '{a/b,c/d}/**', 'src/{a/b,c}/x.ts']) assert.doesNotThrow(() => parseGlob(glob), glob);
@@ -4782,7 +4782,7 @@ test('guard rows: every row compiled alone passes tsc in a nestjs project, so no
   assert.equal(run.status, 0);
 });
 
-test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts and a root-only region', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts, a root-only region and ./dir globs written by an author', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
   const install = sharedInstall();
   const dir = mkdtempSync(path.join(install.dir, 'plan-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -4797,6 +4797,8 @@ test('option sets: the real Oxlint reads a plan like globMatches does, for */**,
     { id: 'E2', setting: ['error', 'g2'], files: ['*/**'] },
     { id: 'E3', setting: ['error', 'g3'], files: ['a*/**'] },
     { id: 'E4', setting: ['error', 'g4'], files: ['./a*.ts'] },
+    { id: 'E5', setting: ['error', 'g5'], files: ['./a/**'] },
+    { id: 'E6', setting: ['error', 'g6'], files: ['./*/*.ts'] },
   ];
   const plan = planOverrides('no-restricted-globals', cs);
   assert.deepEqual(plan.problems, []);
@@ -4808,8 +4810,8 @@ test('option sets: the real Oxlint reads a plan like globMatches does, for */**,
     overrides: plan.overrides.map((o) => ({ files: o.files, rules: { 'no-restricted-globals': o.setting === 'off' ? 'off' : toOptions(o.setting) } })),
   };
   writeFileSync(path.join(dir, 'oxlint.json'), JSON.stringify(config));
-  // The globals g0..g4 are not real names, so the proof uses one file per name: each file uses every name.
-  for (const file of files) writeFileSync(path.join(dir, file), ['g0', 'g1', 'g2', 'g3', 'g4'].map((n) => `export const v${n} = ${n};\n`).join(''));
+  // The globals g0..g6 are not real names, so the proof uses one file per name: each file uses every name.
+  for (const file of files) writeFileSync(path.join(dir, file), ['g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6'].map((n) => `export const v${n} = ${n};\n`).join(''));
   const run = spawnSync(install.bin('oxlint'), ['-c', 'oxlint.json', '--format', 'json', '--no-ignore', ...files], { cwd: dir, encoding: 'utf8' });
   const report = JSON.parse(run.stdout);
   for (const file of files) {

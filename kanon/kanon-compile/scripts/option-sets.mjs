@@ -53,6 +53,7 @@ export function parseGlob(glob) {
 // Oxlint 1.94.0 does not read `**` inside braces as several segments, and it anchors a brace glob as a whole when an
 // alternative has a slash. So braces hold alternatives of one segment part, or all of them have a slash.
 function checkBraces(glob) {
+  if (/\{[^{}]*\{|\}[^{}]*\}/.test(glob)) throw new GlobError(`${glob} has nested braces, which Oxlint does not read as alternatives of alternatives; write separate list items`);
   const groups = [...glob.matchAll(/\{([^{}]*)\}/g)];
   const outside = glob.replace(/\{[^{}]*\}/g, '');
   for (const [, inner] of groups) {
