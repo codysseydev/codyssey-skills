@@ -9,6 +9,9 @@ paths:
   - 'assets/**'
   - 'server/**'
   - 'nuxt.config.*'
+  - 'layers/*/app/**'
+  - 'layers/*/server/**'
+  - 'layers/*/nuxt.config.*'
 ---
 
 <!-- Generated from kanon/catalog/nuxt-page.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

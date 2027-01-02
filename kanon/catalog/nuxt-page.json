@@ -10,7 +10,10 @@
     "composables/**",
     "assets/**",
     "server/**",
-    "nuxt.config.*"
+    "nuxt.config.*",
+    "layers/*/app/**",
+    "layers/*/server/**",
+    "layers/*/nuxt.config.*"
   ],
   "render_notes": true,
   "intro": [
